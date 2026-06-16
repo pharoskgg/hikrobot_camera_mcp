@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "camera-mcp"
+version = "0.1.0"
+description = "基于海康 MVS SDK 的工业相机 MCP 服务"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "mcp>=1.27.1",
+    "pydantic>=2",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

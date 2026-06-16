@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>海康工业相机 MCP 设计文档</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --ink: #1f2937;
+      --muted: #667085;
+      --line: #d0d5dd;
+      --blue: #2563eb;
+      --green: #059669;
+      --amber: #b45309;
+      --red: #dc2626;
+      --code: #111827;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Microsoft YaHei", "Segoe UI", Arial, sans-serif;
+      line-height: 1.65;
+    }
+
+    main {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 32px 24px 56px;
+    }
+
+    header {
+      margin-bottom: 28px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 18px;
+    }
+
+    h1 {
+      margin: 0 0 10px;
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: 0;
+    }
+
+    h2 {
+      margin: 32px 0 12px;
+      font-size: 22px;
+      border-left: 4px solid var(--blue);
+      padding-left: 10px;
+    }
+
+    h3 {
+      margin: 22px 0 8px;
+      font-size: 18px;
+    }
+
+    p {
+      margin: 8px 0;
+    }
+
+    .meta {
+      color: var(--muted);
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+      font-size: 14px;
+    }
+
+    section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 20px;
+      margin: 18px 0;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 14px;
+    }
+
+    th,
+    td {
+      border: 1px solid var(--line);
+      padding: 9px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: #eef2ff;
+      font-weight: 700;
+    }
+
+    code,
+    pre {
+      font-family: Consolas, "Courier New", monospace;
+    }
+
+    code {
+      color: var(--code);
+      background: #eef2f7;
+      border-radius: 4px;
+      padding: 1px 5px;
+    }
+
+    pre {
+      background: #101828;
+      color: #f9fafb;
+      padding: 14px;
+      border-radius: 8px;
+      overflow: auto;
+      line-height: 1.5;
+    }
+
+    ul {
+      margin: 8px 0 0 20px;
+      padding: 0;
+    }
+
+    .diagram-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfcfe;
+      padding: 14px;
+    }
+
+    .legend {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+      font-size: 14px;
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+
+    .blue {
+      background: var(--blue);
+    }
+
+    .green {
+      background: var(--green);
+    }
+
+    .amber {
+      background: var(--amber);
+    }
+
+    .red {
+      background: var(--red);
+    }
+
+    .note {
+      border-left: 4px solid var(--amber);
+      background: #fff7ed;
+      padding: 10px 12px;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>海康工业相机 MCP 设计文档</h1>
+      <div class="meta">
+        <span>项目：camera-mcp</span>
+        <span>运行环境：conda ai / Python 3.12</span>
+        <span>传输方式：MCP stdio</span>
+        <span>测试相机：10.22.114.138 / MV-CL042-91GM / DA6216078</span>
+      </div>
+    </header>
+
+    <section>
+      <h2>1. 目标</h2>
+      <p>本项目提供一个本机 MCP 服务，让大模型能够通过标准 MCP 工具操作海康 MVS 工业相机。第一版聚焦最小可用采图闭环：枚举设备、打开相机、开始采集、保存单帧图片、读取和设置常用参数、停止采集、释放设备。</p>
+      <p>服务不把图片以内联 base64 返回给大模型，而是把图片保存到本地 <code>captures/</code> 目录，并返回路径、尺寸、像素格式、帧号和时间戳等元数据。</p>
+    </section>
+
+    <section>
+      <h2>2. 总体架构图</h2>
+      <div class="diagram-wrap">
+        <svg width="1100" height="620" viewBox="0 0 1100 620" role="img" aria-label="海康工业相机 MCP 架构图">
+          <defs>
+            <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L0,6 L9,3 z" fill="#475467"></path>
+            </marker>
+            <style>
+              .box { fill: #fff; stroke: #98a2b3; stroke-width: 1.5; rx: 8; }
+              .client { fill: #eff6ff; stroke: #2563eb; }
+              .mcp { fill: #ecfdf3; stroke: #059669; }
+              .sdk { fill: #fff7ed; stroke: #b45309; }
+              .device { fill: #fef2f2; stroke: #dc2626; }
+              .storage { fill: #f8fafc; stroke: #475467; }
+              .title { font: 700 15px Microsoft YaHei, Segoe UI, sans-serif; fill: #1f2937; }
+              .text { font: 13px Microsoft YaHei, Segoe UI, sans-serif; fill: #344054; }
+              .small { font: 12px Microsoft YaHei, Segoe UI, sans-serif; fill: #667085; }
+              .arrow { stroke: #475467; stroke-width: 1.7; fill: none; marker-end: url(#arrow); }
+              .dash { stroke-dasharray: 6 5; }
+            </style>
+          </defs>
+
+          <rect x="20" y="35" width="190" height="120" class="box client"></rect>
+          <text x="42" y="65" class="title">大模型 / Agent 客户端</text>
+          <text x="42" y="94" class="text">Claude / Codex / MCP Client</text>
+          <text x="42" y="120" class="small">通过 stdio 拉起服务进程</text>
+
+          <rect x="275" y="35" width="250" height="190" class="box mcp"></rect>
+          <text x="300" y="65" class="title">MCP 服务层</text>
+          <text x="300" y="94" class="text">src/camera_mcp/server.py</text>
+          <text x="300" y="123" class="small">注册 9 个 MCP tools</text>
+          <text x="300" y="148" class="small">输入输出转换为字典结构</text>
+          <text x="300" y="173" class="small">默认 transport = stdio</text>
+
+          <rect x="590" y="35" width="245" height="190" class="box mcp"></rect>
+          <text x="615" y="65" class="title">相机业务封装层</text>
+          <text x="615" y="94" class="text">hikrobot_camera.py</text>
+          <text x="615" y="123" class="small">SDK 初始化 / 枚举 / 开关设备</text>
+          <text x="615" y="148" class="small">采集状态管理 / 单相机会话</text>
+          <text x="615" y="173" class="small">图片保存 / 参数读写 / 错误转换</text>
+
+          <rect x="885" y="35" width="190" height="190" class="box sdk"></rect>
+          <text x="910" y="65" class="title">项目内 SDK Vendor</text>
+          <text x="910" y="94" class="text">vendor/MvImport</text>
+          <text x="910" y="123" class="small">MvCameraControl_class.py</text>
+          <text x="910" y="148" class="small">CameraParams_header.py</text>
+          <text x="910" y="173" class="small">MvErrorDefine_const.py</text>
+
+          <rect x="590" y="285" width="245" height="125" class="box sdk"></rect>
+          <text x="615" y="315" class="title">MVS Runtime / DLL</text>
+          <text x="615" y="344" class="text">MvCameraControl.dll</text>
+          <text x="615" y="370" class="small">由本机 MVS 安装和 PATH 提供</text>
+
+          <rect x="885" y="285" width="190" height="125" class="box device"></rect>
+          <text x="910" y="315" class="title">工业相机</text>
+          <text x="910" y="344" class="text">10.22.114.138</text>
+          <text x="910" y="370" class="small">MV-CL042-91GM</text>
+          <text x="910" y="394" class="small">DA6216078</text>
+
+          <rect x="275" y="285" width="250" height="125" class="box storage"></rect>
+          <text x="300" y="315" class="title">本地图片输出</text>
+          <text x="300" y="344" class="text">captures/*.jpg / *.bmp</text>
+          <text x="300" y="370" class="small">MCP 只返回路径和元数据</text>
+
+          <rect x="275" y="470" width="250" height="100" class="box storage"></rect>
+          <text x="300" y="500" class="title">数据模型</text>
+          <text x="300" y="529" class="text">models.py</text>
+          <text x="300" y="553" class="small">CameraDevice / CameraStatus / CaptureResult</text>
+
+          <path d="M210 95 L275 95" class="arrow"></path>
+          <text x="222" y="82" class="small">MCP tool 调用</text>
+
+          <path d="M525 120 L590 120" class="arrow"></path>
+          <text x="535" y="107" class="small">Python 方法调用</text>
+
+          <path d="M835 120 L885 120" class="arrow"></path>
+          <text x="842" y="107" class="small">ctypes API</text>
+
+          <path d="M980 225 L980 285" class="arrow"></path>
+          <text x="994" y="258" class="small">加载 DLL</text>
+
+          <path d="M835 348 L885 348" class="arrow"></path>
+          <text x="842" y="336" class="small">GigE Vision</text>
+
+          <path d="M712 225 L712 285" class="arrow"></path>
+          <text x="725" y="258" class="small">运行时依赖</text>
+
+          <path d="M590 355 L525 355" class="arrow"></path>
+          <text x="538" y="343" class="small">保存图片</text>
+
+          <path d="M400 225 L400 285" class="arrow"></path>
+          <text x="414" y="258" class="small">返回路径</text>
+
+          <path d="M400 470 L400 410" class="arrow dash"></path>
+          <text x="414" y="446" class="small">结构化响应</text>
+        </svg>
+      </div>
+      <div class="legend">
+        <span><i class="dot blue"></i> 客户端边界</span>
+        <span><i class="dot green"></i> 本项目 Python 代码</span>
+        <span><i class="dot amber"></i> 海康 SDK 和运行时</span>
+        <span><i class="dot red"></i> 外部硬件设备</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>3. 模块职责</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>模块</th>
+            <th>路径</th>
+            <th>职责</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>MCP 服务入口</td>
+            <td><code>src/camera_mcp/server.py</code></td>
+            <td>创建 <code>FastMCP</code> 实例，注册工具函数，使用 <code>stdio</code> 传输启动 MCP 服务。</td>
+          </tr>
+          <tr>
+            <td>相机管理器</td>
+            <td><code>src/camera_mcp/hikrobot_camera.py</code></td>
+            <td>封装 MVS SDK 调用，维护单相机会话状态，负责设备枚举、打开、采集、保存图片、参数读写和错误转换。</td>
+          </tr>
+          <tr>
+            <td>数据模型</td>
+            <td><code>src/camera_mcp/models.py</code></td>
+            <td>定义 MCP 响应结构，包括相机设备信息、状态、采图结果和参数值。</td>
+          </tr>
+          <tr>
+            <td>SDK Vendor</td>
+            <td><code>src/camera_mcp/vendor/MvImport</code></td>
+            <td>复制官方 MVS Python 样例封装，提供 ctypes 到 <code>MvCameraControl.dll</code> 的桥接。</td>
+          </tr>
+          <tr>
+            <td>硬件冒烟测试</td>
+            <td><code>scripts/hardware_smoke.py</code></td>
+            <td>对指定相机执行打开、采集、保存图片、参数读写、停止和关闭的端到端验证。</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>4. MCP 工具接口</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>工具</th>
+            <th>输入</th>
+            <th>输出</th>
+            <th>说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>list_cameras</code></td>
+            <td>无</td>
+            <td>相机列表</td>
+            <td>枚举 GigE / USB / GenTL-GigE 设备，返回 index、型号、序列号、IP、可访问状态。</td>
+          </tr>
+          <tr>
+            <td><code>open_camera</code></td>
+            <td><code>index</code>、<code>ip</code>、<code>serial</code></td>
+            <td>当前状态</td>
+            <td>打开指定相机。未指定时优先匹配测试相机 <code>10.22.114.138</code> 或 <code>DA6216078</code>。</td>
+          </tr>
+          <tr>
+            <td><code>close_camera</code></td>
+            <td>无</td>
+            <td>当前状态</td>
+            <td>停止采集并释放 SDK 句柄。</td>
+          </tr>
+          <tr>
+            <td><code>get_camera_status</code></td>
+            <td>无</td>
+            <td>当前状态</td>
+            <td>返回 SDK 初始化、打开状态、采集状态和当前设备信息。</td>
+          </tr>
+          <tr>
+            <td><code>start_grabbing</code></td>
+            <td>无</td>
+            <td>当前状态</td>
+            <td>调用 MVS 开始采集接口。</td>
+          </tr>
+          <tr>
+            <td><code>stop_grabbing</code></td>
+            <td>无</td>
+            <td>当前状态</td>
+            <td>调用 MVS 停止采集接口。</td>
+          </tr>
+          <tr>
+            <td><code>capture_image</code></td>
+            <td><code>format</code>、<code>timeout_ms</code></td>
+            <td>图片路径和帧元数据</td>
+            <td>通过 <code>MV_CC_GetImageBuffer</code> 获取一帧，通过 <code>MV_CC_SaveImageToFileEx</code> 保存。</td>
+          </tr>
+          <tr>
+            <td><code>get_parameter</code></td>
+            <td><code>name</code></td>
+            <td>参数值</td>
+            <td>支持 <code>ExposureTime</code>、<code>Gain</code>、<code>AcquisitionFrameRate</code>、<code>Width</code>、<code>Height</code>、<code>PixelFormat</code>。</td>
+          </tr>
+          <tr>
+            <td><code>set_parameter</code></td>
+            <td><code>name</code>、<code>value</code></td>
+            <td>设置后的参数值</td>
+            <td>按 float、int、enum、string 类型分发到对应 MVS SDK 接口。</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>5. 采图时序</h2>
+      <pre>大模型客户端
+  -> open_camera(ip="10.22.114.138")
+  -> start_grabbing()
+  -> capture_image(format="jpg", timeout_ms=1000)
+       -> MV_CC_GetImageBuffer()
+       -> MV_CC_SaveImageToFileEx()
+       -> MV_CC_FreeImageBuffer()
+  <- { path, width, height, pixel_type, frame_number, saved_at }
+  -> stop_grabbing()
+  -> close_camera()</pre>
+      <p>实现中保证 <code>MV_CC_GetImageBuffer</code> 和 <code>MV_CC_FreeImageBuffer</code> 成对调用，避免 SDK 图像缓存被长时间占用。</p>
+    </section>
+
+    <section>
+      <h2>6. 部署和启动</h2>
+      <p>项目使用 editable 安装，方便后续修改代码后立即被 conda <code>ai</code> 环境加载。</p>
+      <pre>conda run -n ai python -m pip install -e .
+conda run -n ai python -m camera_mcp.server</pre>
+      <p>MCP 客户端配置：</p>
+      <pre>{
+  "mcpServers": {
+    "hikrobot-camera": {
+      "command": "conda",
+      "args": ["run", "-n", "ai", "python", "-m", "camera_mcp.server"],
+      "cwd": "e:\\myworkstation\\05ai\\02camera_mcp"
+    }
+  }
+}</pre>
+    </section>
+
+    <section>
+      <h2>7. 验证结果</h2>
+      <ul>
+        <li><code>FastMCP</code> 已能在 conda <code>ai</code> 环境中导入。</li>
+        <li>目标相机 <code>10.22.114.138</code> ping 可达。</li>
+        <li>SDK 枚举到 <code>MV-CL042-91GM</code>，序列号 <code>DA6216078</code>，index 为 <code>10</code>。</li>
+        <li>已完成真实采图，图片输出到 <code>captures/20260616_145834_630495_frame_1.jpg</code>。</li>
+        <li>已验证 <code>ExposureTime</code>、<code>Gain</code>、<code>Width</code>、<code>Height</code>、<code>PixelFormat</code> 参数读取。</li>
+      </ul>
+      <div class="note">注意：当前版本只维护一个活动相机，不支持多相机并发；也没有接入采集卡 SDK <code>MVFGControl</code>。</div>
+    </section>
+
+    <section>
+      <h2>8. 后续扩展</h2>
+      <ul>
+        <li>增加多相机会话 ID，让 MCP 工具可以同时控制多台相机。</li>
+        <li>增加触发模式、软触发、外触发、录像、图像格式转换和 ROI 配置。</li>
+        <li>增加 HTTP transport，用于跨进程或多客户端共享相机服务。</li>
+        <li>增加结构化错误码映射，把 MVS 常见错误转成更明确的中文诊断。</li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>
