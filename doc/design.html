@@ -194,7 +194,7 @@
 
     <section>
       <h2>1. 目标</h2>
-      <p>本项目提供一个本机 MCP 服务，让大模型能够通过标准 MCP 工具操作海康 MVS 工业相机。第一版聚焦最小可用采图闭环：枚举设备、打开相机、开始采集、保存单帧图片、读取和设置常用参数、停止采集、释放设备。</p>
+      <p>本项目提供一个本机 MCP 服务，让大模型能够通过标准 MCP 工具操作海康 MVS 工业相机。当前版本在采图闭环之上已经拆分出后端、会话、服务、GenICam 特性和长任务登记层，便于后续扩展 UI、采集卡、诊断、升级和通用节点分析。</p>
       <p>服务不把图片以内联 base64 返回给大模型，而是把图片保存到本地 <code>captures/</code> 目录，并返回路径、尺寸、像素格式、帧号和时间戳等元数据。</p>
     </section>
 
@@ -318,17 +318,42 @@
           <tr>
             <td>MCP 服务入口</td>
             <td><code>src/camera_mcp/server.py</code></td>
-            <td>创建 <code>FastMCP</code> 实例，注册工具函数，使用 <code>stdio</code> 传输启动 MCP 服务。</td>
+            <td>创建 <code>FastMCP</code> 实例，注册工具函数，调用应用服务层，使用 <code>stdio</code> 传输启动 MCP 服务。</td>
           </tr>
           <tr>
-            <td>相机管理器</td>
+            <td>应用服务层</td>
+            <td><code>src/camera_mcp/service.py</code></td>
+            <td>集中编排会话、采图、节点读写、GenICam XML 导出和长任务登记，供 MCP 和未来 UI 复用。</td>
+          </tr>
+          <tr>
+            <td>会话管理</td>
+            <td><code>src/camera_mcp/sessions.py</code></td>
+            <td>用 <code>session_id</code> 管理相机后端实例，为多相机和 UI 状态隔离预留边界。</td>
+          </tr>
+          <tr>
+            <td>MVS 后端</td>
+            <td><code>src/camera_mcp/backends/mvs_camera.py</code></td>
+            <td>封装 MVS SDK 调用，负责设备枚举、打开、采集、保存图片、通用节点读写、GenICam XML 和错误转换。</td>
+          </tr>
+          <tr>
+            <td>兼容入口</td>
             <td><code>src/camera_mcp/hikrobot_camera.py</code></td>
-            <td>封装 MVS SDK 调用，维护单相机会话状态，负责设备枚举、打开、采集、保存图片、参数读写和错误转换。</td>
+            <td>保留 <code>HikrobotCameraManager</code> 旧导入名，避免已有测试脚本失效。</td>
           </tr>
           <tr>
             <td>数据模型</td>
             <td><code>src/camera_mcp/models.py</code></td>
-            <td>定义 MCP 响应结构，包括相机设备信息、状态、采图结果和参数值。</td>
+            <td>定义 MCP 响应结构，包括相机设备信息、状态、采图结果、参数值、会话信息、GenICam 特性和任务信息。</td>
+          </tr>
+          <tr>
+            <td>GenICam 特性分析</td>
+            <td><code>src/camera_mcp/features.py</code></td>
+            <td>解析相机内部 GenICam XML，输出节点名称和类型，供 Agent 分析能力使用。</td>
+          </tr>
+          <tr>
+            <td>长任务登记</td>
+            <td><code>src/camera_mcp/jobs.py</code></td>
+            <td>提供升级、抓包、诊断分析等耗时任务的统一登记模型。</td>
           </tr>
           <tr>
             <td>SDK Vendor</td>
@@ -410,6 +435,30 @@
             <td>设置后的参数值</td>
             <td>按 float、int、enum、string 类型分发到对应 MVS SDK 接口。</td>
           </tr>
+          <tr>
+            <td><code>get_node</code> / <code>set_node</code></td>
+            <td><code>name</code>、<code>value</code></td>
+            <td>节点值</td>
+            <td>先读取 GenICam 节点接口类型，再动态分发到 int、float、enum、bool、string 或 command 接口。</td>
+          </tr>
+          <tr>
+            <td><code>export_genicam_xml</code></td>
+            <td><code>session_id</code>、<code>max_bytes</code></td>
+            <td>XML 文件路径和能力节点数量</td>
+            <td>调用 <code>MV_XML_GetGenICamXML</code> 导出相机内部 XML 到 <code>diagnostics/genicam/</code>。</td>
+          </tr>
+          <tr>
+            <td><code>list_genicam_features</code></td>
+            <td><code>session_id</code>、<code>limit</code></td>
+            <td>能力节点列表</td>
+            <td>解析 GenICam XML，列出 Integer、Float、Enumeration、Boolean、Command、String、Category 等节点。</td>
+          </tr>
+          <tr>
+            <td><code>list_jobs</code></td>
+            <td>无</td>
+            <td>长任务列表</td>
+            <td>为后续升级、Wireshark/tshark 抓包和诊断分析预留统一任务通道。</td>
+          </tr>
         </tbody>
       </table>
     </section>
@@ -455,7 +504,7 @@ conda run -n ai python -m camera_mcp.server</pre>
         <li>已完成真实采图，图片输出到 <code>captures/20260616_145834_630495_frame_1.jpg</code>。</li>
         <li>已验证 <code>ExposureTime</code>、<code>Gain</code>、<code>Width</code>、<code>Height</code>、<code>PixelFormat</code> 参数读取。</li>
       </ul>
-      <div class="note">注意：当前版本只维护一个活动相机，不支持多相机并发；也没有接入采集卡 SDK <code>MVFGControl</code>。</div>
+      <div class="note">注意：当前版本默认使用 <code>default</code> 会话，多会话边界已经建立，但还没有完成多相机并发压力测试；采集卡 SDK <code>MVFGControl</code> 仍未接入。</div>
     </section>
 
     <section>

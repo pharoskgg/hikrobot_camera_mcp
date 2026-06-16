@@ -1,6 +1,6 @@
 # 海康工业相机 MCP
 
-这是一个基于海康 MVS SDK 的 Python MCP 服务，面向本机工业相机控制。第一版使用 `MvCameraControl`，覆盖枚举、打开、关闭、采集、保存图片和常用参数读写。
+这是一个基于海康 MVS SDK 的 Python MCP 服务，面向本机工业相机控制。当前版本使用 `MvCameraControl`，覆盖枚举、打开、关闭、采集、保存图片、常用参数读写，并已经拆分出后端、会话、服务、GenICam 特性和长任务登记层，便于后续接入 UI、MVFG 采集卡、诊断和升级能力。
 
 ## 运行环境
 
@@ -52,10 +52,26 @@ conda run -n ai python scripts\hardware_smoke.py
 - `start_grabbing()` / `stop_grabbing()`：开始或停止采集。
 - `capture_image(format="jpg", timeout_ms=1000)`：采集一帧，保存到 `captures/`，返回图片路径和元数据。
 - `get_parameter(name)` / `set_parameter(name, value)`：读写 `ExposureTime`、`Gain`、`AcquisitionFrameRate`、`Width`、`Height`、`PixelFormat`。
+- `list_camera_sessions()`：查看当前服务内维护的相机会话。
+- `get_node(name)` / `set_node(name, value)`：基于 GenICam 节点类型动态读写节点。
+- `execute_command_node(name)`：执行 Command 类型节点。
+- `describe_feature(name)`：读取节点类型、访问模式和读写能力。
+- `export_genicam_xml()`：导出相机内部 GenICam XML 到 `diagnostics/genicam/`。
+- `list_genicam_features()`：解析 GenICam XML 并列出能力节点。
+- `list_jobs()`：查看长任务登记表，后续升级和抓包诊断会复用该通道。
+
+## 架构分层
+
+- `backends/`：SDK 后端适配层。当前实现 `MvsCameraBackend`，后续可增加 `MvFgBackend` 或其他厂商后端。
+- `sessions.py`：相机会话管理。MCP 和未来 UI 都通过 `session_id` 访问相机。
+- `service.py`：应用服务层，集中编排采图、节点读写、XML 导出和长任务登记。
+- `features.py`：GenICam XML 解析层，用于分析相机能力节点。
+- `jobs.py`：长任务登记层，用于升级、抓包、诊断分析等耗时任务。
+- `server.py`：MCP 适配层，只负责注册工具和转换响应。
 
 ## 注意事项
 
 - MCP 响应只返回图片路径和元数据，不返回 base64 大图。
-- 当前版本只维护一个活动相机，不做多相机并发。
-- 当前版本不接入采集卡 SDK `MVFGControl`。
+- 当前默认使用 `default` 会话；多会话边界已建立，但还没有做多相机并发压力测试。
+- 当前还不接入采集卡 SDK `MVFGControl`，但已预留 `backends/` 后端边界。
 - 如果启动时提示找不到 `MvCameraControl.dll`，请确认 MVS 运行环境已安装，且相关目录已加入系统 `PATH`。

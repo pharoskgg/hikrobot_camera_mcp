@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class CameraDevice(BaseModel):
@@ -38,7 +38,7 @@ class CaptureResult(BaseModel):
 
 class ParameterValue(BaseModel):
     name: str
-    type: Literal["float", "int", "enum", "string"]
+    type: Literal["float", "int", "enum", "string", "bool", "command"]
     value: Any
     min: int | float | None = None
     max: int | float | None = None
@@ -50,3 +50,33 @@ class OperationResult(BaseModel):
     ok: bool = True
     message: str
     data: dict[str, Any] | None = None
+
+
+class CameraSessionInfo(BaseModel):
+    session_id: str
+    backend: str
+    status: CameraStatus
+
+
+class GenICamFeature(BaseModel):
+    name: str
+    type: str
+    access_mode: str | None = None
+    readable: bool | None = None
+    writable: bool | None = None
+    description: str | None = None
+
+
+class GenICamXmlExport(BaseModel):
+    path: str
+    bytes: int
+    feature_count: int
+    saved_at: str
+
+
+class JobInfo(BaseModel):
+    job_id: str
+    type: str
+    status: Literal["pending", "running", "succeeded", "failed"]
+    message: str = ""
+    result: dict[str, Any] | None = None

@@ -5,72 +5,118 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
-from .hikrobot_camera import HikrobotCameraManager
+from .service import CameraApplicationService, dump_model
 
 mcp = FastMCP("hikrobot-camera-mcp")
-manager = HikrobotCameraManager(capture_dir=Path.cwd() / "captures")
-
-
-def _dump(value: Any) -> Any:
-    if hasattr(value, "model_dump"):
-        return value.model_dump()
-    if isinstance(value, list):
-        return [_dump(item) for item in value]
-    return value
+service = CameraApplicationService(root_dir=Path.cwd())
 
 
 @mcp.tool()
-def list_cameras() -> list[dict[str, Any]]:
+def list_cameras(backend: str = "mvs", session_id: str = "default") -> list[dict[str, Any]]:
     """枚举当前在线的海康工业相机。"""
-    return _dump(manager.list_cameras())
+    return dump_model(service.list_cameras(backend=backend, session_id=session_id))
 
 
 @mcp.tool()
-def open_camera(index: int = 0, ip: str | None = None, serial: str | None = None) -> dict[str, Any]:
+def open_camera(
+    index: int = 0,
+    ip: str | None = None,
+    serial: str | None = None,
+    session_id: str = "default",
+    backend: str = "mvs",
+) -> dict[str, Any]:
     """打开相机；可按 index、IP 或序列号选择，默认优先测试相机。"""
-    return _dump(manager.open_camera(index=index, ip=ip, serial=serial))
+    return dump_model(service.open_camera(index=index, ip=ip, serial=serial, session_id=session_id, backend=backend))
 
 
 @mcp.tool()
-def close_camera() -> dict[str, Any]:
+def close_camera(session_id: str = "default") -> dict[str, Any]:
     """关闭当前相机并释放 SDK 句柄。"""
-    return _dump(manager.close_camera())
+    return dump_model(service.close_camera(session_id=session_id))
 
 
 @mcp.tool()
-def get_camera_status() -> dict[str, Any]:
+def get_camera_status(session_id: str = "default") -> dict[str, Any]:
     """获取 SDK、相机打开状态和采集状态。"""
-    return _dump(manager.status())
+    return dump_model(service.status(session_id=session_id))
 
 
 @mcp.tool()
-def start_grabbing() -> dict[str, Any]:
+def start_grabbing(session_id: str = "default") -> dict[str, Any]:
     """开始相机采集。"""
-    return _dump(manager.start_grabbing())
+    return dump_model(service.start_grabbing(session_id=session_id))
 
 
 @mcp.tool()
-def stop_grabbing() -> dict[str, Any]:
+def stop_grabbing(session_id: str = "default") -> dict[str, Any]:
     """停止相机采集。"""
-    return _dump(manager.stop_grabbing())
+    return dump_model(service.stop_grabbing(session_id=session_id))
 
 
 @mcp.tool()
-def capture_image(format: str = "jpg", timeout_ms: int = 1000) -> dict[str, Any]:
+def capture_image(format: str = "jpg", timeout_ms: int = 1000, session_id: str = "default") -> dict[str, Any]:
     """采集一帧并保存到 captures 目录，返回文件路径和帧元数据。"""
-    return _dump(manager.capture_image(image_format=format, timeout_ms=timeout_ms))
+    return dump_model(service.capture_image(image_format=format, timeout_ms=timeout_ms, session_id=session_id))
 
 
 @mcp.tool()
-def get_parameter(name: str) -> dict[str, Any]:
+def get_parameter(name: str, session_id: str = "default") -> dict[str, Any]:
     """读取常用相机参数，如 ExposureTime、Gain、Width、Height、PixelFormat。"""
-    return _dump(manager.get_parameter(name))
+    return dump_model(service.get_parameter(name, session_id=session_id))
 
 
 @mcp.tool()
-def set_parameter(name: str, value: int | float | str) -> dict[str, Any]:
+def set_parameter(name: str, value: int | float | str, session_id: str = "default") -> dict[str, Any]:
     """设置常用相机参数，设置后返回最新读取值。"""
-    return _dump(manager.set_parameter(name, value))
+    return dump_model(service.set_parameter(name, value, session_id=session_id))
+
+
+@mcp.tool()
+def list_camera_sessions() -> list[dict[str, Any]]:
+    """列出当前 MCP 服务内维护的相机会话。"""
+    return dump_model(service.list_sessions())
+
+
+@mcp.tool()
+def get_node(name: str, session_id: str = "default") -> dict[str, Any]:
+    """按 GenICam 节点名读取任意支持节点。"""
+    return dump_model(service.get_node(name, session_id=session_id))
+
+
+@mcp.tool()
+def set_node(name: str, value: int | float | bool | str, session_id: str = "default") -> dict[str, Any]:
+    """按 GenICam 节点名设置任意支持节点。"""
+    return dump_model(service.set_node(name, value, session_id=session_id))
+
+
+@mcp.tool()
+def execute_command_node(name: str, session_id: str = "default") -> dict[str, str]:
+    """执行 GenICam Command 类型节点。"""
+    return service.execute_command(name, session_id=session_id)
+
+
+@mcp.tool()
+def describe_feature(name: str, session_id: str = "default") -> dict[str, Any]:
+    """查询 GenICam 节点类型、访问权限和读写能力。"""
+    return dump_model(service.describe_feature(name, session_id=session_id))
+
+
+@mcp.tool()
+def export_genicam_xml(session_id: str = "default", max_bytes: int = 16777216) -> dict[str, Any]:
+    """导出当前相机 GenICam XML 到 diagnostics/genicam。"""
+    return dump_model(service.export_genicam_xml(session_id=session_id, max_bytes=max_bytes))
+
+
+@mcp.tool()
+def list_genicam_features(session_id: str = "default", max_bytes: int = 16777216, limit: int = 500) -> list[dict[str, Any]]:
+    """解析 GenICam XML 并列出相机能力节点。"""
+    return dump_model(service.list_genicam_features(session_id=session_id, max_bytes=max_bytes, limit=limit))
+
+
+@mcp.tool()
+def list_jobs() -> list[dict[str, Any]]:
+    """列出长任务登记表，后续升级和抓包诊断任务会使用该通道。"""
+    return dump_model(service.list_jobs())
 
 
 def main() -> None:

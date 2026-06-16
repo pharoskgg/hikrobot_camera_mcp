@@ -1,0 +1,536 @@
+from __future__ import annotations
+
+import atexit
+import ctypes
+import sys
+import threading
+from ctypes import byref, c_bool, c_ubyte, memset
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from ..models import CameraDevice, CameraStatus, CaptureResult, GenICamFeature, ParameterValue
+
+VENDOR_DIR = Path(__file__).resolve().parents[1] / "vendor" / "MvImport"
+if str(VENDOR_DIR) not in sys.path:
+    sys.path.insert(0, str(VENDOR_DIR))
+
+from CameraParams_const import (  # type: ignore  # noqa: E402
+    MV_ACCESS_Exclusive,
+    MV_GENTL_GIGE_DEVICE,
+    MV_GIGE_DEVICE,
+    MV_USB_DEVICE,
+)
+from CameraParams_header import (  # type: ignore  # noqa: E402
+    AM_NA,
+    AM_NI,
+    AM_RO,
+    AM_RW,
+    AM_Undefined,
+    AM_WO,
+    IFT_IBoolean,
+    IFT_ICommand,
+    IFT_IEnumeration,
+    IFT_IFloat,
+    IFT_IInteger,
+    IFT_IString,
+    MVCC_ENUMVALUE,
+    MVCC_FLOATVALUE,
+    MVCC_INTVALUE_EX,
+    MVCC_STRINGVALUE,
+    MV_CC_DEVICE_INFO,
+    MV_CC_DEVICE_INFO_LIST,
+    MV_FRAME_OUT,
+    MV_SAVE_IMAGE_TO_FILE_PARAM_EX,
+    MV_Image_Bmp,
+    MV_Image_Jpeg,
+    MV_TRIGGER_MODE_OFF,
+)
+from MvCameraControl_class import MvCamera  # type: ignore  # noqa: E402
+from MvErrorDefine_const import MV_E_NODATA, MV_OK  # type: ignore  # noqa: E402
+
+
+TEST_CAMERA_IP = "10.22.114.138"
+TEST_CAMERA_MODEL = "MV-CL042-91GM"
+TEST_CAMERA_SERIAL = "DA6216078"
+
+
+class CameraMcpError(RuntimeError):
+    def __init__(self, message: str, code: int | None = None):
+        self.code = code
+        suffix = f" SDK返回码={format_code(code)}" if code is not None else ""
+        super().__init__(f"{message}{suffix}")
+
+
+def format_code(code: int | None) -> str:
+    if code is None:
+        return ""
+    return f"0x{int(code) & 0xFFFFFFFF:08X}"
+
+
+def _check(ret: int, action: str) -> None:
+    if ret != MV_OK:
+        raise CameraMcpError(f"{action}失败", ret)
+
+
+def _c_array_to_str(value: Any) -> str:
+    raw = bytes(value)
+    return raw.split(b"\x00", 1)[0].decode("utf-8", errors="ignore").strip()
+
+
+def _int_to_ip(value: int) -> str:
+    return ".".join(str((int(value) >> shift) & 0xFF) for shift in (24, 16, 8, 0))
+
+
+class MvsCameraBackend:
+    def __init__(self, capture_dir: Path | None = None):
+        self.capture_dir = capture_dir or Path.cwd() / "captures"
+        self.capture_dir.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._sdk_initialized = False
+        self._device_list = MV_CC_DEVICE_INFO_LIST()
+        self._devices: list[tuple[CameraDevice, MV_CC_DEVICE_INFO]] = []
+        self._camera: MvCamera | None = None
+        self._current_device: CameraDevice | None = None
+        self._opened = False
+        self._grabbing = False
+        atexit.register(self.shutdown)
+
+    def initialize(self) -> None:
+        with self._lock:
+            if self._sdk_initialized:
+                return
+            ret = MvCamera.MV_CC_Initialize()
+            _check(ret, "初始化MVS SDK")
+            self._sdk_initialized = True
+
+    def shutdown(self) -> None:
+        with self._lock:
+            try:
+                if self._opened:
+                    self.close_camera()
+            finally:
+                if self._sdk_initialized:
+                    MvCamera.MV_CC_Finalize()
+                    self._sdk_initialized = False
+
+    def list_cameras(self) -> list[CameraDevice]:
+        with self._lock:
+            self.initialize()
+            self._device_list = MV_CC_DEVICE_INFO_LIST()
+            layer_type = MV_GIGE_DEVICE | MV_USB_DEVICE | MV_GENTL_GIGE_DEVICE
+            ret = MvCamera.MV_CC_EnumDevices(layer_type, self._device_list)
+            _check(ret, "枚举相机")
+
+            self._devices = []
+            for index in range(int(self._device_list.nDeviceNum)):
+                raw_info = self._device_list.pDeviceInfo[index].contents
+                device = self._parse_device(index, raw_info)
+                self._devices.append((device, raw_info))
+            return [device for device, _ in self._devices]
+
+    def open_camera(
+        self,
+        index: int = 0,
+        ip: str | None = None,
+        serial: str | None = None,
+    ) -> CameraStatus:
+        with self._lock:
+            if self._opened:
+                return self.status()
+
+            devices = self.list_cameras()
+            if not devices:
+                raise CameraMcpError("未发现在线相机")
+
+            selected_index = self._select_device(devices, index, ip, serial)
+            device, info = self._devices[selected_index]
+            if not device.accessible:
+                raise CameraMcpError(f"相机不可访问：index={selected_index}, serial={device.serial_number}")
+
+            camera = MvCamera()
+            try:
+                _check(camera.MV_CC_CreateHandle(info), "创建相机句柄")
+                _check(camera.MV_CC_OpenDevice(), "打开相机")
+                self._configure_after_open(camera, info)
+            except Exception:
+                camera.MV_CC_DestroyHandle()
+                raise
+
+            self._camera = camera
+            self._current_device = device
+            self._opened = True
+            self._grabbing = False
+            return self.status()
+
+    def close_camera(self) -> CameraStatus:
+        with self._lock:
+            if not self._opened or self._camera is None:
+                return self.status()
+
+            if self._grabbing:
+                self.stop_grabbing()
+            close_ret = self._camera.MV_CC_CloseDevice()
+            destroy_ret = self._camera.MV_CC_DestroyHandle()
+            self._camera = None
+            self._current_device = None
+            self._opened = False
+            self._grabbing = False
+            _check(close_ret, "关闭相机")
+            _check(destroy_ret, "销毁相机句柄")
+            return self.status()
+
+    def status(self) -> CameraStatus:
+        return CameraStatus(
+            sdk_initialized=self._sdk_initialized,
+            opened=self._opened,
+            grabbing=self._grabbing,
+            current_device=self._current_device,
+        )
+
+    def start_grabbing(self) -> CameraStatus:
+        with self._lock:
+            camera = self._require_camera()
+            if not self._grabbing:
+                _check(camera.MV_CC_StartGrabbing(), "开始采集")
+                self._grabbing = True
+            return self.status()
+
+    def stop_grabbing(self) -> CameraStatus:
+        with self._lock:
+            camera = self._require_camera()
+            if self._grabbing:
+                _check(camera.MV_CC_StopGrabbing(), "停止采集")
+                self._grabbing = False
+            return self.status()
+
+    def capture_image(self, image_format: str = "jpg", timeout_ms: int = 1000) -> CaptureResult:
+        with self._lock:
+            camera = self._require_camera()
+            if image_format.lower() not in {"jpg", "jpeg", "bmp"}:
+                raise CameraMcpError("图片格式仅支持 jpg 或 bmp")
+            if timeout_ms <= 0:
+                raise CameraMcpError("timeout_ms 必须大于 0")
+            if not self._grabbing:
+                self.start_grabbing()
+
+            frame = MV_FRAME_OUT()
+            memset(byref(frame), 0, ctypes.sizeof(frame))
+            ret = camera.MV_CC_GetImageBuffer(frame, int(timeout_ms))
+            if ret != MV_OK:
+                if ret == MV_E_NODATA:
+                    raise CameraMcpError("采集超时，未取到图像", ret)
+                raise CameraMcpError("取图失败", ret)
+
+            try:
+                saved_at = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                suffix = "jpg" if image_format.lower() in {"jpg", "jpeg"} else "bmp"
+                file_name = f"{saved_at}_frame_{int(frame.stFrameInfo.nFrameNum)}.{suffix}"
+                file_path = self.capture_dir / file_name
+                self._save_frame(camera, frame, file_path, suffix)
+                return CaptureResult(
+                    path=str(file_path.resolve()),
+                    format=suffix,  # type: ignore[arg-type]
+                    width=self._frame_width(frame),
+                    height=self._frame_height(frame),
+                    pixel_type=int(frame.stFrameInfo.enPixelType),
+                    frame_number=int(frame.stFrameInfo.nFrameNum),
+                    frame_length=int(frame.stFrameInfo.nFrameLen),
+                    host_timestamp=int(frame.stFrameInfo.nHostTimeStamp),
+                    saved_at=saved_at,
+                )
+            finally:
+                camera.MV_CC_FreeImageBuffer(frame)
+
+    def get_parameter(self, name: str) -> ParameterValue:
+        with self._lock:
+            camera = self._require_camera()
+            return self._read_node(camera, name, _parameter_type(name))
+
+    def set_parameter(self, name: str, value: int | float | str) -> ParameterValue:
+        with self._lock:
+            camera = self._require_camera()
+            ptype = _parameter_type(name)
+            if ptype == "float":
+                if name == "ExposureTime":
+                    camera.MV_CC_SetEnumValue("ExposureAuto", 0)
+                _check(camera.MV_CC_SetFloatValue(name, float(value)), f"设置参数{name}")
+            elif ptype == "int":
+                _check(camera.MV_CC_SetIntValueEx(name, int(value)), f"设置参数{name}")
+            elif ptype == "enum":
+                if isinstance(value, str) and not value.isdigit():
+                    _check(camera.MV_CC_SetEnumValueByString(name, value), f"设置参数{name}")
+                else:
+                    _check(camera.MV_CC_SetEnumValue(name, int(value)), f"设置参数{name}")
+            else:
+                _check(camera.MV_CC_SetStringValue(name, str(value)), f"设置参数{name}")
+            return self.get_parameter(name)
+
+    def get_node(self, name: str) -> ParameterValue:
+        with self._lock:
+            camera = self._require_camera()
+            return self._read_node(camera, name, self._detect_node_type(camera, name))
+
+    def set_node(self, name: str, value: int | float | bool | str) -> ParameterValue:
+        with self._lock:
+            camera = self._require_camera()
+            ptype = self._detect_node_type(camera, name)
+            self._write_node(camera, name, value, ptype)
+            return self._read_node(camera, name, ptype)
+
+    def execute_command(self, name: str) -> dict[str, str]:
+        with self._lock:
+            camera = self._require_camera()
+            _check(camera.MV_CC_SetCommandValue(name), f"执行命令节点{name}")
+            return {"name": name, "message": "命令已发送"}
+
+    def get_genicam_xml(self, max_bytes: int = 16 * 1024 * 1024) -> str:
+        with self._lock:
+            camera = self._require_camera()
+            if max_bytes <= 0:
+                raise CameraMcpError("max_bytes 必须大于 0")
+            buffer = (ctypes.c_ubyte * max_bytes)()
+            data_len = ctypes.c_uint(0)
+            _check(camera.MV_XML_GetGenICamXML(buffer, max_bytes, data_len), "读取GenICam XML")
+            raw = bytes(buffer[: data_len.value])
+            return raw.decode("utf-8", errors="replace")
+
+    def describe_feature(self, name: str) -> GenICamFeature:
+        with self._lock:
+            camera = self._require_camera()
+            access_mode = ctypes.c_int(AM_Undefined)
+            interface_type = ctypes.c_int(0)
+            _check(camera.MV_XML_GetNodeAccessMode(name, access_mode), f"读取节点{name}访问模式")
+            _check(camera.MV_XML_GetNodeInterfaceType(name, interface_type), f"读取节点{name}类型")
+            return GenICamFeature(
+                name=name,
+                type=_interface_type_name(interface_type.value),
+                access_mode=_access_mode_name(access_mode.value),
+                readable=access_mode.value in {AM_RO, AM_RW},
+                writable=access_mode.value in {AM_WO, AM_RW},
+            )
+
+    def _require_camera(self) -> MvCamera:
+        if not self._opened or self._camera is None:
+            raise CameraMcpError("相机尚未打开")
+        return self._camera
+
+    def _detect_node_type(self, camera: MvCamera, name: str) -> str:
+        interface_type = ctypes.c_int(0)
+        _check(camera.MV_XML_GetNodeInterfaceType(name, interface_type), f"读取节点{name}类型")
+        mapping = {
+            IFT_IFloat: "float",
+            IFT_IInteger: "int",
+            IFT_IEnumeration: "enum",
+            IFT_IString: "string",
+            IFT_IBoolean: "bool",
+            IFT_ICommand: "command",
+        }
+        ptype = mapping.get(interface_type.value)
+        if ptype is None:
+            raise CameraMcpError(f"暂不支持节点{name}的接口类型：{_interface_type_name(interface_type.value)}")
+        return ptype
+
+    def _read_node(self, camera: MvCamera, name: str, ptype: str) -> ParameterValue:
+        if ptype == "float":
+            value = MVCC_FLOATVALUE()
+            memset(byref(value), 0, ctypes.sizeof(value))
+            _check(camera.MV_CC_GetFloatValue(name, value), f"读取节点{name}")
+            return ParameterValue(name=name, type="float", value=float(value.fCurValue), min=float(value.fMin), max=float(value.fMax))
+        if ptype == "int":
+            value = MVCC_INTVALUE_EX()
+            memset(byref(value), 0, ctypes.sizeof(value))
+            _check(camera.MV_CC_GetIntValueEx(name, value), f"读取节点{name}")
+            return ParameterValue(
+                name=name,
+                type="int",
+                value=int(value.nCurValue),
+                min=int(value.nMin),
+                max=int(value.nMax),
+                increment=int(value.nInc),
+            )
+        if ptype == "enum":
+            value = MVCC_ENUMVALUE()
+            memset(byref(value), 0, ctypes.sizeof(value))
+            _check(camera.MV_CC_GetEnumValue(name, value), f"读取节点{name}")
+            supported = [int(value.nSupportValue[i]) for i in range(int(value.nSupportedNum))]
+            return ParameterValue(name=name, type="enum", value=int(value.nCurValue), supported=supported)
+        if ptype == "bool":
+            value = ctypes.c_bool(False)
+            _check(camera.MV_CC_GetBoolValue(name, value), f"读取节点{name}")
+            return ParameterValue(name=name, type="bool", value=bool(value.value))
+        if ptype == "command":
+            return ParameterValue(name=name, type="command", value=None)
+
+        value = MVCC_STRINGVALUE()
+        memset(byref(value), 0, ctypes.sizeof(value))
+        _check(camera.MV_CC_GetStringValue(name, value), f"读取节点{name}")
+        return ParameterValue(name=name, type="string", value=value.chCurValue.decode("utf-8", errors="ignore").strip("\x00"))
+
+    def _write_node(self, camera: MvCamera, name: str, value: int | float | bool | str, ptype: str) -> None:
+        if ptype == "float":
+            if name == "ExposureTime":
+                camera.MV_CC_SetEnumValue("ExposureAuto", 0)
+            _check(camera.MV_CC_SetFloatValue(name, float(value)), f"设置节点{name}")
+            return
+        if ptype == "int":
+            _check(camera.MV_CC_SetIntValueEx(name, int(value)), f"设置节点{name}")
+            return
+        if ptype == "enum":
+            if isinstance(value, str) and not value.isdigit():
+                _check(camera.MV_CC_SetEnumValueByString(name, value), f"设置节点{name}")
+            else:
+                _check(camera.MV_CC_SetEnumValue(name, int(value)), f"设置节点{name}")
+            return
+        if ptype == "bool":
+            _check(camera.MV_CC_SetBoolValue(name, bool(value)), f"设置节点{name}")
+            return
+        if ptype == "command":
+            _check(camera.MV_CC_SetCommandValue(name), f"执行命令节点{name}")
+            return
+        _check(camera.MV_CC_SetStringValue(name, str(value)), f"设置节点{name}")
+
+    def _parse_device(self, index: int, info: MV_CC_DEVICE_INFO) -> CameraDevice:
+        transport = _transport_name(int(info.nTLayerType))
+        model_name = ""
+        serial = ""
+        user_name = ""
+        manufacturer = ""
+        ip = None
+        host_ip = None
+
+        if int(info.nTLayerType) in {MV_GIGE_DEVICE, MV_GENTL_GIGE_DEVICE}:
+            gige = info.SpecialInfo.stGigEInfo
+            model_name = _c_array_to_str(gige.chModelName)
+            serial = _c_array_to_str(gige.chSerialNumber)
+            user_name = _c_array_to_str(gige.chUserDefinedName)
+            manufacturer = _c_array_to_str(gige.chManufacturerName)
+            ip = _int_to_ip(gige.nCurrentIp)
+            host_ip = _int_to_ip(gige.nNetExport)
+        elif int(info.nTLayerType) == MV_USB_DEVICE:
+            usb = info.SpecialInfo.stUsb3VInfo
+            model_name = _c_array_to_str(usb.chModelName)
+            serial = _c_array_to_str(usb.chSerialNumber)
+            user_name = _c_array_to_str(usb.chUserDefinedName)
+            manufacturer = _c_array_to_str(usb.chManufacturerName)
+
+        accessible = bool(MvCamera.MV_CC_IsDeviceAccessible(info, MV_ACCESS_Exclusive))
+        return CameraDevice(
+            index=index,
+            transport=transport,
+            model_name=model_name,
+            serial_number=serial,
+            user_defined_name=user_name,
+            manufacturer=manufacturer,
+            ip=ip,
+            host_ip=host_ip,
+            accessible=accessible,
+        )
+
+    def _select_device(
+        self,
+        devices: list[CameraDevice],
+        index: int,
+        ip: str | None,
+        serial: str | None,
+    ) -> int:
+        if ip:
+            for device in devices:
+                if device.ip == ip:
+                    return device.index
+            raise CameraMcpError(f"未找到IP为{ip}的相机")
+
+        if serial:
+            for device in devices:
+                if device.serial_number == serial:
+                    return device.index
+            raise CameraMcpError(f"未找到序列号为{serial}的相机")
+
+        for device in devices:
+            if device.ip == TEST_CAMERA_IP or device.serial_number == TEST_CAMERA_SERIAL:
+                return device.index
+
+        if index < 0 or index >= len(devices):
+            raise CameraMcpError(f"相机索引越界：{index}，当前设备数：{len(devices)}")
+        return index
+
+    def _configure_after_open(self, camera: MvCamera, info: MV_CC_DEVICE_INFO) -> None:
+        if int(info.nTLayerType) in {MV_GIGE_DEVICE, MV_GENTL_GIGE_DEVICE}:
+            packet_size = camera.MV_CC_GetOptimalPacketSize()
+            if int(packet_size) > 0:
+                camera.MV_CC_SetIntValue("GevSCPSPacketSize", int(packet_size))
+
+        camera.MV_CC_SetEnumValue("TriggerMode", MV_TRIGGER_MODE_OFF)
+        frame_rate_enabled = c_bool(False)
+        camera.MV_CC_GetBoolValue("AcquisitionFrameRateEnable", frame_rate_enabled)
+
+    def _save_frame(self, camera: MvCamera, frame: MV_FRAME_OUT, file_path: Path, suffix: str) -> None:
+        encoded_path = str(file_path).encode("ascii", errors="ignore")
+        save_param = MV_SAVE_IMAGE_TO_FILE_PARAM_EX()
+        save_param.enPixelType = frame.stFrameInfo.enPixelType
+        save_param.nWidth = self._frame_width(frame)
+        save_param.nHeight = self._frame_height(frame)
+        save_param.nDataLen = int(frame.stFrameInfo.nFrameLen)
+        save_param.pData = ctypes.cast(frame.pBufAddr, ctypes.POINTER(c_ubyte))
+        save_param.enImageType = MV_Image_Jpeg if suffix == "jpg" else MV_Image_Bmp
+        save_param.nQuality = 90
+        save_param.pcImagePath = ctypes.create_string_buffer(encoded_path)
+        save_param.iMethodValue = 1
+        _check(camera.MV_CC_SaveImageToFileEx(save_param), f"保存图片到{file_path}")
+
+    @staticmethod
+    def _frame_width(frame: MV_FRAME_OUT) -> int:
+        return int(frame.stFrameInfo.nExtendWidth or frame.stFrameInfo.nWidth)
+
+    @staticmethod
+    def _frame_height(frame: MV_FRAME_OUT) -> int:
+        return int(frame.stFrameInfo.nExtendHeight or frame.stFrameInfo.nHeight)
+
+
+def _transport_name(layer_type: int) -> str:
+    if layer_type == MV_GIGE_DEVICE:
+        return "GigE"
+    if layer_type == MV_GENTL_GIGE_DEVICE:
+        return "GenTL-GigE"
+    if layer_type == MV_USB_DEVICE:
+        return "USB3"
+    return f"Unknown({layer_type})"
+
+
+def _interface_type_name(interface_type: int) -> str:
+    mapping = {
+        IFT_IInteger: "int",
+        IFT_IBoolean: "bool",
+        IFT_ICommand: "command",
+        IFT_IFloat: "float",
+        IFT_IString: "string",
+        IFT_IEnumeration: "enum",
+    }
+    return mapping.get(interface_type, f"unknown({interface_type})")
+
+
+def _access_mode_name(access_mode: int) -> str:
+    mapping = {
+        AM_NI: "not_implemented",
+        AM_NA: "not_available",
+        AM_WO: "write_only",
+        AM_RO: "read_only",
+        AM_RW: "read_write",
+        AM_Undefined: "undefined",
+    }
+    return mapping.get(access_mode, f"unknown({access_mode})")
+
+
+def _parameter_type(name: str) -> str:
+    mapping = {
+        "ExposureTime": "float",
+        "Gain": "float",
+        "AcquisitionFrameRate": "float",
+        "Width": "int",
+        "Height": "int",
+        "PixelFormat": "enum",
+        "DeviceUserID": "string",
+    }
+    if name not in mapping:
+        raise CameraMcpError(f"暂不支持参数：{name}")
+    return mapping[name]
