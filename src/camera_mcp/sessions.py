@@ -43,7 +43,12 @@ class CameraSessionRegistry:
         return session
 
     def get(self, session_id: str = "default") -> CameraSession:
-        return self.get_or_create(session_id=session_id)
+        if session_id not in self._sessions:
+            raise ValueError(f"会话不存在：{session_id}")
+        return self._sessions[session_id]
+
+    def has_session(self, session_id: str = "default") -> bool:
+        return session_id in self._sessions
 
     def list_sessions(self) -> list[CameraSessionInfo]:
         return [session.info() for session in self._sessions.values()]

@@ -62,9 +62,13 @@ class CameraApplicationService:
         return self.sessions.get_or_create(session_id, backend).backend.open_camera(index=index, ip=ip, serial=serial)
 
     def close_camera(self, session_id: str = "default") -> CameraStatus:
+        if not self.sessions.has_session(session_id):
+            return CameraStatus(sdk_initialized=False, opened=False, grabbing=False)
         return self.sessions.get(session_id).backend.close_camera()
 
     def status(self, session_id: str = "default") -> CameraStatus:
+        if not self.sessions.has_session(session_id):
+            return CameraStatus(sdk_initialized=False, opened=False, grabbing=False)
         return self.sessions.get(session_id).backend.status()
 
     def list_sessions(self) -> list[CameraSessionInfo]:
