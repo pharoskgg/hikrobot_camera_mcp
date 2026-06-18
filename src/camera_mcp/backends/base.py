@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from ..models import CameraDevice, CameraStatus, CaptureResult, GenICamFeature, ParameterValue
+from ..models import CameraDevice, CameraStatus, CaptureResult, FrameGrabberInfo, GenICamFeature, ParameterValue
 
 
 class CameraBackend(Protocol):
     """相机后端协议，MVS、MVFG 或其他厂商 SDK 都应适配到这个边界。"""
 
     def list_cameras(self) -> list[CameraDevice]: ...
+
+    def list_frame_grabbers(self, interface_type: str = "xof") -> list[FrameGrabberInfo]: ...
 
     def open_camera(self, index: int = 0, ip: str | None = None, serial: str | None = None) -> CameraStatus: ...
 

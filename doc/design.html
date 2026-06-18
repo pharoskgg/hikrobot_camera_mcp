@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>海康工业相机 MCP 设计文档</title>
+  <title>海康工业相机 MCP 架构设计文档</title>
   <style>
     :root {
-      --bg: #f6f7f9;
+      --bg: #f5f7fb;
       --panel: #ffffff;
       --ink: #1f2937;
       --muted: #667085;
@@ -15,7 +15,14 @@
       --green: #059669;
       --amber: #b45309;
       --red: #dc2626;
-      --code: #111827;
+      --purple: #7c3aed;
+      --slate: #475467;
+      --soft-blue: #eff6ff;
+      --soft-green: #ecfdf3;
+      --soft-amber: #fff7ed;
+      --soft-red: #fef2f2;
+      --soft-purple: #f5f3ff;
+      --code-bg: #101828;
     }
 
     * {
@@ -31,13 +38,13 @@
     }
 
     main {
-      max-width: 1180px;
+      max-width: 1280px;
       margin: 0 auto;
-      padding: 32px 24px 56px;
+      padding: 32px 24px 64px;
     }
 
     header {
-      margin-bottom: 28px;
+      margin-bottom: 22px;
       border-bottom: 1px solid var(--line);
       padding-bottom: 18px;
     }
@@ -45,53 +52,67 @@
     h1 {
       margin: 0 0 10px;
       font-size: 30px;
-      font-weight: 700;
       letter-spacing: 0;
     }
 
     h2 {
-      margin: 32px 0 12px;
-      font-size: 22px;
+      margin: 34px 0 14px;
+      padding-left: 11px;
       border-left: 4px solid var(--blue);
-      padding-left: 10px;
+      font-size: 22px;
     }
 
     h3 {
       margin: 22px 0 8px;
-      font-size: 18px;
+      font-size: 17px;
     }
 
     p {
       margin: 8px 0;
     }
 
-    .meta {
-      color: var(--muted);
-      display: flex;
-      gap: 18px;
-      flex-wrap: wrap;
-      font-size: 14px;
+    a {
+      color: var(--blue);
+    }
+
+    code {
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #eef2f7;
+      font-family: Consolas, "Courier New", monospace;
+      color: #111827;
+    }
+
+    pre {
+      margin: 12px 0 0;
+      padding: 14px;
+      border-radius: 8px;
+      background: var(--code-bg);
+      color: #f9fafb;
+      overflow: auto;
+      font-family: Consolas, "Courier New", monospace;
+      line-height: 1.5;
     }
 
     section {
-      background: var(--panel);
+      margin: 18px 0;
+      padding: 20px;
       border: 1px solid var(--line);
       border-radius: 8px;
-      padding: 20px;
-      margin: 18px 0;
+      background: var(--panel);
     }
 
     table {
       width: 100%;
-      border-collapse: collapse;
       margin-top: 12px;
+      border-collapse: collapse;
       font-size: 14px;
     }
 
     th,
     td {
-      border: 1px solid var(--line);
       padding: 9px 10px;
+      border: 1px solid var(--line);
       text-align: left;
       vertical-align: top;
     }
@@ -101,45 +122,53 @@
       font-weight: 700;
     }
 
-    code,
-    pre {
-      font-family: Consolas, "Courier New", monospace;
-    }
-
-    code {
-      color: var(--code);
-      background: #eef2f7;
-      border-radius: 4px;
-      padding: 1px 5px;
-    }
-
-    pre {
-      background: #101828;
-      color: #f9fafb;
-      padding: 14px;
-      border-radius: 8px;
-      overflow: auto;
-      line-height: 1.5;
-    }
-
     ul {
       margin: 8px 0 0 20px;
       padding: 0;
     }
 
-    .diagram-wrap {
-      overflow-x: auto;
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 18px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .summary-item {
+      min-height: 96px;
+      padding: 14px;
       border: 1px solid var(--line);
       border-radius: 8px;
       background: #fbfcfe;
+    }
+
+    .summary-item strong {
+      display: block;
+      margin-bottom: 6px;
+    }
+
+    .diagram-wrap {
+      overflow-x: auto;
       padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfcfe;
     }
 
     .legend {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-      gap: 10px;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 9px;
       margin-top: 12px;
+      color: var(--muted);
       font-size: 14px;
     }
 
@@ -152,338 +181,671 @@
     .dot {
       width: 12px;
       height: 12px;
-      border-radius: 3px;
       display: inline-block;
+      border-radius: 3px;
     }
 
-    .blue {
-      background: var(--blue);
-    }
+    .dot.blue { background: var(--blue); }
+    .dot.green { background: var(--green); }
+    .dot.amber { background: var(--amber); }
+    .dot.red { background: var(--red); }
+    .dot.purple { background: var(--purple); }
+    .dot.slate { background: var(--slate); }
 
-    .green {
-      background: var(--green);
-    }
-
-    .amber {
-      background: var(--amber);
-    }
-
-    .red {
-      background: var(--red);
-    }
-
-    .note {
-      border-left: 4px solid var(--amber);
-      background: #fff7ed;
-      padding: 10px 12px;
+    .callout {
       margin-top: 12px;
+      padding: 11px 12px;
+      border-left: 4px solid var(--amber);
+      background: var(--soft-amber);
+    }
+
+    .status-done {
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    .status-planned {
+      color: var(--amber);
+      font-weight: 700;
+    }
+
+    .svg-title {
+      font: 700 15px "Microsoft YaHei", "Segoe UI", sans-serif;
+      fill: #1f2937;
+    }
+
+    .svg-text {
+      font: 13px "Microsoft YaHei", "Segoe UI", sans-serif;
+      fill: #344054;
+    }
+
+    .svg-small {
+      font: 12px "Microsoft YaHei", "Segoe UI", sans-serif;
+      fill: #667085;
     }
   </style>
 </head>
 <body>
   <main>
     <header>
-      <h1>海康工业相机 MCP 设计文档</h1>
+      <h1>海康工业相机 MCP 架构设计文档</h1>
       <div class="meta">
         <span>项目：camera-mcp</span>
         <span>运行环境：conda ai / Python 3.12</span>
         <span>传输方式：MCP stdio</span>
+        <span>SDK：Hikrobot MVS / MvCameraControl</span>
         <span>测试相机：10.22.114.138 / MV-CL042-91GM / DA6216078</span>
       </div>
     </header>
 
     <section>
-      <h2>1. 目标</h2>
-      <p>本项目提供一个本机 MCP 服务，让大模型能够通过标准 MCP 工具操作海康 MVS 工业相机。当前版本在采图闭环之上已经拆分出后端、会话、服务、GenICam 特性和长任务登记层，便于后续扩展 UI、采集卡、诊断、升级和通用节点分析。</p>
-      <p>服务不把图片以内联 base64 返回给大模型，而是把图片保存到本地 <code>captures/</code> 目录，并返回路径、尺寸、像素格式、帧号和时间戳等元数据。</p>
+      <h2>1. 项目目标与当前能力</h2>
+      <p>本项目把海康 MVS 工业相机能力封装为本机 MCP 服务，使大模型或 Agent 能通过标准 MCP 工具完成相机枚举、打开、采图、保存图片、参数读写、GenICam XML 导出和能力分析。</p>
+      <p>当前实现已经从最初的单 manager 结构重构为可扩展分层：MCP Adapter 只负责协议适配，Application Service 承载业务编排，Session Registry 隔离相机会话，Backend 适配具体 SDK，GenICam Analyzer 分析相机能力，Job Registry 为升级、抓包和诊断长任务预留统一入口。</p>
+
+      <div class="summary-grid">
+        <div class="summary-item">
+          <strong>已实现：采图闭环</strong>
+          枚举设备、打开目标相机、开始采集、单帧保存到 <code>captures/</code>、停止采集、关闭设备。
+        </div>
+        <div class="summary-item">
+          <strong>已实现：通用节点基础</strong>
+          支持常用参数读写，也支持按 GenICam 节点类型动态读写 float、int、enum、bool、string、command。
+        </div>
+        <div class="summary-item">
+          <strong>已实现：GenICam 分析</strong>
+          可导出相机内部 XML 到 <code>diagnostics/genicam/</code>，并解析能力节点清单。
+        </div>
+        <div class="summary-item">
+          <strong>已实现：XoF v1，预留：UI、MVFG、诊断、升级</strong>
+          XoF 采集卡相机第一版复用 MvCameraControl 的 GenTL/XoF 能力；独立 MVFGControl、UI、Wireshark/tshark 抓包、固件升级仍为后续方向。
+        </div>
+      </div>
     </section>
 
     <section>
       <h2>2. 总体架构图</h2>
       <div class="diagram-wrap">
-        <svg width="1100" height="620" viewBox="0 0 1100 620" role="img" aria-label="海康工业相机 MCP 架构图">
+        <svg width="1360" height="900" viewBox="0 0 1360 900" role="img" aria-label="camera-mcp 完整架构图">
           <defs>
             <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
               <path d="M0,0 L0,6 L9,3 z" fill="#475467"></path>
             </marker>
+            <marker id="arrowBlue" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L0,6 L9,3 z" fill="#2563eb"></path>
+            </marker>
             <style>
-              .box { fill: #fff; stroke: #98a2b3; stroke-width: 1.5; rx: 8; }
+              .box { stroke-width: 1.5; rx: 8; }
               .client { fill: #eff6ff; stroke: #2563eb; }
-              .mcp { fill: #ecfdf3; stroke: #059669; }
-              .sdk { fill: #fff7ed; stroke: #b45309; }
-              .device { fill: #fef2f2; stroke: #dc2626; }
+              .adapter { fill: #ecfdf3; stroke: #059669; }
+              .service { fill: #f5f3ff; stroke: #7c3aed; }
+              .backend { fill: #fff7ed; stroke: #b45309; }
+              .runtime { fill: #fef2f2; stroke: #dc2626; }
               .storage { fill: #f8fafc; stroke: #475467; }
-              .title { font: 700 15px Microsoft YaHei, Segoe UI, sans-serif; fill: #1f2937; }
-              .text { font: 13px Microsoft YaHei, Segoe UI, sans-serif; fill: #344054; }
-              .small { font: 12px Microsoft YaHei, Segoe UI, sans-serif; fill: #667085; }
-              .arrow { stroke: #475467; stroke-width: 1.7; fill: none; marker-end: url(#arrow); }
-              .dash { stroke-dasharray: 6 5; }
+              .future { fill: #ffffff; stroke: #98a2b3; stroke-dasharray: 7 5; }
+              .arrow { stroke: #475467; stroke-width: 1.8; fill: none; marker-end: url(#arrow); }
+              .arrow-blue { stroke: #2563eb; stroke-width: 1.8; fill: none; marker-end: url(#arrowBlue); }
+              .dash { stroke-dasharray: 7 5; }
+              .group-label { font: 700 13px "Microsoft YaHei", "Segoe UI", sans-serif; fill: #475467; }
             </style>
           </defs>
 
-          <rect x="20" y="35" width="190" height="120" class="box client"></rect>
-          <text x="42" y="65" class="title">大模型 / Agent 客户端</text>
-          <text x="42" y="94" class="text">Claude / Codex / MCP Client</text>
-          <text x="42" y="120" class="small">通过 stdio 拉起服务进程</text>
+          <rect x="18" y="18" width="1324" height="864" fill="#ffffff" stroke="#e4e7ec" rx="10"></rect>
 
-          <rect x="275" y="35" width="250" height="190" class="box mcp"></rect>
-          <text x="300" y="65" class="title">MCP 服务层</text>
-          <text x="300" y="94" class="text">src/camera_mcp/server.py</text>
-          <text x="300" y="123" class="small">注册 9 个 MCP tools</text>
-          <text x="300" y="148" class="small">输入输出转换为字典结构</text>
-          <text x="300" y="173" class="small">默认 transport = stdio</text>
+          <text x="42" y="50" class="group-label">调用方</text>
+          <rect x="40" y="70" width="185" height="98" class="box client"></rect>
+          <text x="62" y="100" class="svg-title">大模型 / Agent</text>
+          <text x="62" y="126" class="svg-text">MCP Client</text>
+          <text x="62" y="149" class="svg-small">stdio 调用工具</text>
 
-          <rect x="590" y="35" width="245" height="190" class="box mcp"></rect>
-          <text x="615" y="65" class="title">相机业务封装层</text>
-          <text x="615" y="94" class="text">hikrobot_camera.py</text>
-          <text x="615" y="123" class="small">SDK 初始化 / 枚举 / 开关设备</text>
-          <text x="615" y="148" class="small">采集状态管理 / 单相机会话</text>
-          <text x="615" y="173" class="small">图片保存 / 参数读写 / 错误转换</text>
+          <rect x="40" y="205" width="185" height="98" class="box future"></rect>
+          <text x="62" y="235" class="svg-title">未来 UI</text>
+          <text x="62" y="261" class="svg-text">Web / Desktop</text>
+          <text x="62" y="284" class="svg-small">HTTP + WebSocket/SSE</text>
 
-          <rect x="885" y="35" width="190" height="190" class="box sdk"></rect>
-          <text x="910" y="65" class="title">项目内 SDK Vendor</text>
-          <text x="910" y="94" class="text">vendor/MvImport</text>
-          <text x="910" y="123" class="small">MvCameraControl_class.py</text>
-          <text x="910" y="148" class="small">CameraParams_header.py</text>
-          <text x="910" y="173" class="small">MvErrorDefine_const.py</text>
+          <text x="290" y="50" class="group-label">协议适配层</text>
+          <rect x="275" y="70" width="220" height="112" class="box adapter"></rect>
+          <text x="297" y="101" class="svg-title">MCP Adapter</text>
+          <text x="297" y="128" class="svg-text">server.py</text>
+          <text x="297" y="151" class="svg-small">FastMCP / 18 个 tools</text>
 
-          <rect x="590" y="285" width="245" height="125" class="box sdk"></rect>
-          <text x="615" y="315" class="title">MVS Runtime / DLL</text>
-          <text x="615" y="344" class="text">MvCameraControl.dll</text>
-          <text x="615" y="370" class="small">由本机 MVS 安装和 PATH 提供</text>
+          <rect x="275" y="218" width="220" height="85" class="box future"></rect>
+          <text x="297" y="249" class="svg-title">未来 HTTP Adapter</text>
+          <text x="297" y="276" class="svg-small">复用 service.py，不复制业务逻辑</text>
 
-          <rect x="885" y="285" width="190" height="125" class="box device"></rect>
-          <text x="910" y="315" class="title">工业相机</text>
-          <text x="910" y="344" class="text">10.22.114.138</text>
-          <text x="910" y="370" class="small">MV-CL042-91GM</text>
-          <text x="910" y="394" class="small">DA6216078</text>
+          <text x="555" y="50" class="group-label">应用服务层</text>
+          <rect x="540" y="70" width="270" height="160" class="box service"></rect>
+          <text x="565" y="102" class="svg-title">CameraApplicationService</text>
+          <text x="565" y="129" class="svg-text">service.py</text>
+          <text x="565" y="153" class="svg-small">统一编排：会话 / 采图 / 节点 / XML / jobs</text>
+          <text x="565" y="176" class="svg-small">输出目录：captures、diagnostics</text>
+          <text x="565" y="199" class="svg-small">MCP 和未来 UI 的共同业务入口</text>
 
-          <rect x="275" y="285" width="250" height="125" class="box storage"></rect>
-          <text x="300" y="315" class="title">本地图片输出</text>
-          <text x="300" y="344" class="text">captures/*.jpg / *.bmp</text>
-          <text x="300" y="370" class="small">MCP 只返回路径和元数据</text>
+          <text x="876" y="50" class="group-label">领域能力层</text>
+          <rect x="850" y="70" width="210" height="120" class="box service"></rect>
+          <text x="873" y="101" class="svg-title">Session Registry</text>
+          <text x="873" y="128" class="svg-text">sessions.py</text>
+          <text x="873" y="151" class="svg-small">session_id -> backend</text>
+          <text x="873" y="172" class="svg-small">默认会话：default</text>
 
-          <rect x="275" y="470" width="250" height="100" class="box storage"></rect>
-          <text x="300" y="500" class="title">数据模型</text>
-          <text x="300" y="529" class="text">models.py</text>
-          <text x="300" y="553" class="small">CameraDevice / CameraStatus / CaptureResult</text>
+          <rect x="850" y="225" width="210" height="120" class="box service"></rect>
+          <text x="873" y="256" class="svg-title">GenICam Analyzer</text>
+          <text x="873" y="283" class="svg-text">features.py</text>
+          <text x="873" y="306" class="svg-small">解析 XML 能力节点</text>
+          <text x="873" y="327" class="svg-small">Integer / Float / Enum / Command</text>
 
-          <path d="M210 95 L275 95" class="arrow"></path>
-          <text x="222" y="82" class="small">MCP tool 调用</text>
+          <rect x="850" y="380" width="210" height="120" class="box service"></rect>
+          <text x="873" y="411" class="svg-title">Job Registry</text>
+          <text x="873" y="438" class="svg-text">jobs.py</text>
+          <text x="873" y="461" class="svg-small">长任务登记模型</text>
+          <text x="873" y="482" class="svg-small">升级 / 抓包 / 诊断预留</text>
 
-          <path d="M525 120 L590 120" class="arrow"></path>
-          <text x="535" y="107" class="small">Python 方法调用</text>
+          <text x="1120" y="50" class="group-label">SDK 后端层</text>
+          <rect x="1100" y="70" width="215" height="120" class="box backend"></rect>
+          <text x="1123" y="101" class="svg-title">MvsCameraBackend</text>
+          <text x="1123" y="128" class="svg-text">backends/mvs_camera.py</text>
+          <text x="1123" y="151" class="svg-small">MvCameraControl 后端</text>
+          <text x="1123" y="172" class="svg-small">采图 / 参数 / XML / 错误转换</text>
 
-          <path d="M835 120 L885 120" class="arrow"></path>
-          <text x="842" y="107" class="small">ctypes API</text>
+          <rect x="1100" y="225" width="215" height="120" class="box future"></rect>
+          <text x="1123" y="256" class="svg-title">未来 MvFgBackend</text>
+          <text x="1123" y="283" class="svg-text">MVFGControl</text>
+          <text x="1123" y="306" class="svg-small">CML / CXP / XoF 采集卡</text>
+          <text x="1123" y="327" class="svg-small">对齐 CameraBackend 协议</text>
 
-          <path d="M980 225 L980 285" class="arrow"></path>
-          <text x="994" y="258" class="small">加载 DLL</text>
+          <rect x="1100" y="380" width="215" height="120" class="box future"></rect>
+          <text x="1123" y="411" class="svg-title">未来 Diagnostics</text>
+          <text x="1123" y="438" class="svg-text">diagnostics.py</text>
+          <text x="1123" y="461" class="svg-small">SDK 统计 / 日志 / tshark</text>
+          <text x="1123" y="482" class="svg-small">输出诊断报告与 pcap 分析</text>
 
-          <path d="M835 348 L885 348" class="arrow"></path>
-          <text x="842" y="336" class="small">GigE Vision</text>
+          <text x="75" y="390" class="group-label">数据模型与兼容层</text>
+          <rect x="40" y="410" width="230" height="105" class="box storage"></rect>
+          <text x="62" y="441" class="svg-title">models.py</text>
+          <text x="62" y="468" class="svg-small">CameraDevice / CameraStatus</text>
+          <text x="62" y="490" class="svg-small">CaptureResult / ParameterValue</text>
 
-          <path d="M712 225 L712 285" class="arrow"></path>
-          <text x="725" y="258" class="small">运行时依赖</text>
+          <rect x="40" y="545" width="230" height="85" class="box storage"></rect>
+          <text x="62" y="576" class="svg-title">hikrobot_camera.py</text>
+          <text x="62" y="603" class="svg-small">HikrobotCameraManager 兼容入口</text>
 
-          <path d="M590 355 L525 355" class="arrow"></path>
-          <text x="538" y="343" class="small">保存图片</text>
+          <text x="330" y="390" class="group-label">本地输出</text>
+          <rect x="320" y="410" width="220" height="105" class="box storage"></rect>
+          <text x="342" y="441" class="svg-title">captures/</text>
+          <text x="342" y="468" class="svg-small">JPG / BMP 图片文件</text>
+          <text x="342" y="490" class="svg-small">MCP 返回路径和元数据</text>
 
-          <path d="M400 225 L400 285" class="arrow"></path>
-          <text x="414" y="258" class="small">返回路径</text>
+          <rect x="320" y="545" width="220" height="105" class="box storage"></rect>
+          <text x="342" y="576" class="svg-title">diagnostics/genicam/</text>
+          <text x="342" y="603" class="svg-small">相机内部 GenICam XML</text>
+          <text x="342" y="625" class="svg-small">供 Agent 分析能力节点</text>
 
-          <path d="M400 470 L400 410" class="arrow dash"></path>
-          <text x="414" y="446" class="small">结构化响应</text>
+          <text x="615" y="390" class="group-label">海康 SDK 与运行时</text>
+          <rect x="590" y="410" width="210" height="105" class="box backend"></rect>
+          <text x="612" y="441" class="svg-title">vendor/MvImport</text>
+          <text x="612" y="468" class="svg-small">官方 Python ctypes 封装</text>
+          <text x="612" y="490" class="svg-small">MvCameraControl_class.py</text>
+
+          <rect x="590" y="545" width="210" height="105" class="box runtime"></rect>
+          <text x="612" y="576" class="svg-title">MVS Runtime</text>
+          <text x="612" y="603" class="svg-small">MvCameraControl.dll</text>
+          <text x="612" y="625" class="svg-small">驱动 / PATH / GigE Vision</text>
+
+          <text x="900" y="565" class="group-label">硬件</text>
+          <rect x="850" y="585" width="250" height="120" class="box runtime"></rect>
+          <text x="873" y="616" class="svg-title">工业相机</text>
+          <text x="873" y="643" class="svg-text">10.22.114.138</text>
+          <text x="873" y="666" class="svg-small">MV-CL042-91GM</text>
+          <text x="873" y="688" class="svg-small">序列号：DA6216078</text>
+
+          <rect x="1135" y="585" width="180" height="120" class="box future"></rect>
+          <text x="1157" y="616" class="svg-title">未来其他接口</text>
+          <text x="1157" y="643" class="svg-small">U3V / CML / CXP / XoF</text>
+          <text x="1157" y="666" class="svg-small">通过 backend 扩展接入</text>
+
+          <path d="M225 118 L275 118" class="arrow-blue"></path>
+          <path d="M495 126 L540 126" class="arrow"></path>
+          <path d="M810 126 L850 126" class="arrow"></path>
+          <path d="M1060 126 L1100 126" class="arrow"></path>
+          <path d="M1207 190 L1207 225" class="arrow dash"></path>
+          <path d="M1207 190 C1207 315, 890 318, 810 173" class="arrow"></path>
+
+          <path d="M225 254 L275 254" class="arrow dash"></path>
+          <path d="M495 260 L540 174" class="arrow dash"></path>
+
+          <path d="M675 230 C675 300, 835 285, 850 285" class="arrow"></path>
+          <path d="M675 230 C675 430, 827 440, 850 440" class="arrow dash"></path>
+          <path d="M675 230 C675 555, 390 540, 430 545" class="arrow"></path>
+
+          <path d="M1100 130 C970 130, 970 500, 800 462" class="arrow"></path>
+          <path d="M1100 130 C1010 190, 725 350, 695 410" class="arrow"></path>
+          <path d="M695 515 L695 545" class="arrow"></path>
+          <path d="M800 598 L850 640" class="arrow"></path>
+          <path d="M1100 640 L1135 640" class="arrow dash"></path>
+          <path d="M1060 440 L1100 440" class="arrow dash"></path>
+
+          <path d="M590 462 L540 462" class="arrow"></path>
+          <path d="M540 462 L540 462 C510 462, 510 462, 540 462"></path>
+          <path d="M540 462 L430 462" class="arrow"></path>
+          <path d="M850 285 C660 285, 575 590, 540 598" class="arrow"></path>
+
+          <text x="236" y="106" class="svg-small">tool 调用</text>
+          <text x="505" y="112" class="svg-small">业务编排</text>
+          <text x="818" y="112" class="svg-small">会话选择</text>
+          <text x="1070" y="112" class="svg-small">后端协议</text>
+          <text x="710" y="528" class="svg-small">ctypes 调用</text>
+          <text x="805" y="628" class="svg-small">GigE Vision</text>
+          <text x="442" y="448" class="svg-small">图片落盘</text>
+          <text x="552" y="590" class="svg-small">XML 落盘</text>
         </svg>
       </div>
+
       <div class="legend">
-        <span><i class="dot blue"></i> 客户端边界</span>
-        <span><i class="dot green"></i> 本项目 Python 代码</span>
-        <span><i class="dot amber"></i> 海康 SDK 和运行时</span>
-        <span><i class="dot red"></i> 外部硬件设备</span>
+        <span><i class="dot blue"></i> 调用方和 MCP 协议</span>
+        <span><i class="dot green"></i> MCP Adapter</span>
+        <span><i class="dot purple"></i> 应用服务和领域能力</span>
+        <span><i class="dot amber"></i> SDK 后端和 vendor 封装</span>
+        <span><i class="dot red"></i> MVS 运行时和硬件</span>
+        <span><i class="dot slate"></i> 本地文件输出和兼容层</span>
       </div>
+
+      <div class="callout">虚线框和虚线箭头表示预留扩展边界。当前 XoF v1 通过 MvCameraControl 接入；独立 MVFGControl、UI、抓包和升级功能仍未完成。</div>
     </section>
 
     <section>
-      <h2>3. 模块职责</h2>
+      <h2>3. 分层职责</h2>
       <table>
         <thead>
           <tr>
+            <th>层级</th>
             <th>模块</th>
-            <th>路径</th>
-            <th>职责</th>
+            <th>当前职责</th>
+            <th>扩展意义</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td>MCP 服务入口</td>
-            <td><code>src/camera_mcp/server.py</code></td>
-            <td>创建 <code>FastMCP</code> 实例，注册工具函数，调用应用服务层，使用 <code>stdio</code> 传输启动 MCP 服务。</td>
+            <td>协议适配层</td>
+            <td><code>server.py</code></td>
+            <td>创建 <code>FastMCP</code> 服务，注册 18 个 MCP tools，把请求转给 <code>CameraApplicationService</code>。</td>
+            <td>未来可新增 HTTP/WebSocket adapter；业务逻辑不放在协议层。</td>
           </tr>
           <tr>
             <td>应用服务层</td>
-            <td><code>src/camera_mcp/service.py</code></td>
-            <td>集中编排会话、采图、节点读写、GenICam XML 导出和长任务登记，供 MCP 和未来 UI 复用。</td>
+            <td><code>service.py</code></td>
+            <td>统一编排相机会话、采图、参数读写、GenICam XML 导出、能力解析和长任务登记。</td>
+            <td>MCP、UI、CLI、HTTP API 都应复用这一层，避免重复实现相机业务。</td>
           </tr>
           <tr>
-            <td>会话管理</td>
-            <td><code>src/camera_mcp/sessions.py</code></td>
-            <td>用 <code>session_id</code> 管理相机后端实例，为多相机和 UI 状态隔离预留边界。</td>
+            <td>会话层</td>
+            <td><code>sessions.py</code></td>
+            <td>维护 <code>session_id -> CameraSession -> backend</code> 映射，默认会话为 <code>default</code>。</td>
+            <td>为多相机、多用户、多 UI 会话隔离预留基础。</td>
+          </tr>
+          <tr>
+            <td>后端协议</td>
+            <td><code>backends/base.py</code></td>
+            <td>定义 <code>CameraBackend</code> 协议，约束后端必须提供枚举、开关、采图、节点、XML 等能力。</td>
+            <td>后续接入 MVFG、其他接口或其他厂商 SDK 时，对上层保持一致。</td>
           </tr>
           <tr>
             <td>MVS 后端</td>
-            <td><code>src/camera_mcp/backends/mvs_camera.py</code></td>
-            <td>封装 MVS SDK 调用，负责设备枚举、打开、采集、保存图片、通用节点读写、GenICam XML 和错误转换。</td>
+            <td><code>backends/mvs_camera.py</code></td>
+            <td>封装 <code>MvCameraControl</code>：设备枚举、打开、采集、保存图片、节点读写、XML 导出、错误码转换。</td>
+            <td>当前真实硬件能力集中在这里；XoF v1 复用 MvCameraControl 的 GenTL/XoF 能力，后续 CXP/CML 或高级采集卡能力可拆分专用 backend。</td>
           </tr>
           <tr>
-            <td>兼容入口</td>
-            <td><code>src/camera_mcp/hikrobot_camera.py</code></td>
-            <td>保留 <code>HikrobotCameraManager</code> 旧导入名，避免已有测试脚本失效。</td>
-          </tr>
-          <tr>
-            <td>数据模型</td>
-            <td><code>src/camera_mcp/models.py</code></td>
-            <td>定义 MCP 响应结构，包括相机设备信息、状态、采图结果、参数值、会话信息、GenICam 特性和任务信息。</td>
-          </tr>
-          <tr>
-            <td>GenICam 特性分析</td>
-            <td><code>src/camera_mcp/features.py</code></td>
-            <td>解析相机内部 GenICam XML，输出节点名称和类型，供 Agent 分析能力使用。</td>
+            <td>GenICam 分析</td>
+            <td><code>features.py</code></td>
+            <td>解析相机内部 GenICam XML，输出节点名称和节点类型。</td>
+            <td>支撑 Agent 自动理解相机功能、生成节点读写建议和 UI 动态表单。</td>
           </tr>
           <tr>
             <td>长任务登记</td>
-            <td><code>src/camera_mcp/jobs.py</code></td>
-            <td>提供升级、抓包、诊断分析等耗时任务的统一登记模型。</td>
+            <td><code>jobs.py</code></td>
+            <td>提供 <code>JobInfo</code> 和任务登记表，目前是基础骨架。</td>
+            <td>升级、Wireshark/tshark 抓包、诊断分析等耗时任务都应走这个通道。</td>
           </tr>
           <tr>
-            <td>SDK Vendor</td>
-            <td><code>src/camera_mcp/vendor/MvImport</code></td>
-            <td>复制官方 MVS Python 样例封装，提供 ctypes 到 <code>MvCameraControl.dll</code> 的桥接。</td>
+            <td>数据模型</td>
+            <td><code>models.py</code></td>
+            <td>定义相机设备、状态、采图结果、参数值、会话信息、GenICam 导出结果和任务信息。</td>
+            <td>让 MCP、UI、测试和后端之间共享稳定数据结构。</td>
           </tr>
           <tr>
-            <td>硬件冒烟测试</td>
-            <td><code>scripts/hardware_smoke.py</code></td>
-            <td>对指定相机执行打开、采集、保存图片、参数读写、停止和关闭的端到端验证。</td>
+            <td>兼容入口</td>
+            <td><code>hikrobot_camera.py</code></td>
+            <td>保留 <code>HikrobotCameraManager = MvsCameraBackend</code>。</td>
+            <td>保证已有脚本 <code>scripts/hardware_smoke.py</code> 不因重构失效。</td>
+          </tr>
+          <tr>
+            <td>vendor SDK</td>
+            <td><code>vendor/MvImport</code></td>
+            <td>复制官方 Python ctypes 封装，负责调用 <code>MvCameraControl.dll</code>。</td>
+            <td>不直接修改官方样例，项目逻辑放在 backend/service 层。</td>
           </tr>
         </tbody>
       </table>
     </section>
 
     <section>
-      <h2>4. MCP 工具接口</h2>
+      <h2>4. 核心数据流</h2>
+
+      <h3>4.1 采图保存链路</h3>
+      <div class="diagram-wrap">
+        <svg width="1180" height="170" viewBox="0 0 1180 170" role="img" aria-label="采图调用链">
+          <defs>
+            <marker id="flowArrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L0,6 L9,3 z" fill="#475467"></path>
+            </marker>
+            <style>
+              .flow-box { fill: #ffffff; stroke: #98a2b3; stroke-width: 1.5; rx: 8; }
+              .flow-done { fill: #ecfdf3; stroke: #059669; }
+              .flow-sdk { fill: #fff7ed; stroke: #b45309; }
+              .flow-out { fill: #f8fafc; stroke: #475467; }
+              .flow-arrow { stroke: #475467; stroke-width: 1.7; fill: none; marker-end: url(#flowArrow); }
+            </style>
+          </defs>
+          <rect x="20" y="42" width="140" height="72" class="flow-box flow-done"></rect>
+          <text x="40" y="72" class="svg-title">capture_image</text>
+          <text x="40" y="96" class="svg-small">MCP tool</text>
+
+          <rect x="205" y="42" width="170" height="72" class="flow-box flow-done"></rect>
+          <text x="225" y="72" class="svg-title">service.py</text>
+          <text x="225" y="96" class="svg-small">选择 session/backend</text>
+
+          <rect x="420" y="42" width="185" height="72" class="flow-box flow-sdk"></rect>
+          <text x="440" y="72" class="svg-title">MvsCameraBackend</text>
+          <text x="440" y="96" class="svg-small">获取帧并保存</text>
+
+          <rect x="650" y="42" width="210" height="72" class="flow-box flow-sdk"></rect>
+          <text x="670" y="72" class="svg-title">MvCameraControl.dll</text>
+          <text x="670" y="96" class="svg-small">GetImageBuffer / SaveImage</text>
+
+          <rect x="905" y="42" width="120" height="72" class="flow-box flow-out"></rect>
+          <text x="925" y="72" class="svg-title">captures/</text>
+          <text x="925" y="96" class="svg-small">JPG / BMP</text>
+
+          <rect x="1060" y="42" width="100" height="72" class="flow-box flow-out"></rect>
+          <text x="1078" y="72" class="svg-title">元数据</text>
+          <text x="1078" y="96" class="svg-small">路径/宽高/帧号</text>
+
+          <path d="M160 78 L205 78" class="flow-arrow"></path>
+          <path d="M375 78 L420 78" class="flow-arrow"></path>
+          <path d="M605 78 L650 78" class="flow-arrow"></path>
+          <path d="M860 78 L905 78" class="flow-arrow"></path>
+          <path d="M1025 78 L1060 78" class="flow-arrow"></path>
+        </svg>
+      </div>
+      <pre>capture_image(format="jpg", timeout_ms=1000)
+  -> CameraApplicationService.capture_image()
+  -> CameraSessionRegistry.get("default").backend
+  -> MvsCameraBackend.capture_image()
+  -> MV_CC_GetImageBuffer()
+  -> MV_CC_SaveImageToFileEx()
+  -> MV_CC_FreeImageBuffer()
+  <- CaptureResult(path, width, height, pixel_type, frame_number, saved_at)</pre>
+
+      <h3>4.2 GenICam XML 能力分析链路</h3>
+      <div class="diagram-wrap">
+        <svg width="1180" height="180" viewBox="0 0 1180 180" role="img" aria-label="GenICam XML 能力分析链">
+          <defs>
+            <marker id="xmlArrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L0,6 L9,3 z" fill="#475467"></path>
+            </marker>
+            <style>
+              .xml-box { fill: #ffffff; stroke: #98a2b3; stroke-width: 1.5; rx: 8; }
+              .xml-service { fill: #f5f3ff; stroke: #7c3aed; }
+              .xml-sdk { fill: #fff7ed; stroke: #b45309; }
+              .xml-store { fill: #f8fafc; stroke: #475467; }
+              .xml-arrow { stroke: #475467; stroke-width: 1.7; fill: none; marker-end: url(#xmlArrow); }
+            </style>
+          </defs>
+          <rect x="20" y="48" width="170" height="78" class="xml-box xml-service"></rect>
+          <text x="40" y="80" class="svg-title">export_genicam_xml</text>
+          <text x="40" y="104" class="svg-small">或 list_genicam_features</text>
+
+          <rect x="235" y="48" width="185" height="78" class="xml-box xml-service"></rect>
+          <text x="255" y="80" class="svg-title">service.py</text>
+          <text x="255" y="104" class="svg-small">统一输出路径和解析</text>
+
+          <rect x="465" y="48" width="190" height="78" class="xml-box xml-sdk"></rect>
+          <text x="485" y="80" class="svg-title">MvsCameraBackend</text>
+          <text x="485" y="104" class="svg-small">get_genicam_xml()</text>
+
+          <rect x="700" y="48" width="185" height="78" class="xml-box xml-sdk"></rect>
+          <text x="720" y="80" class="svg-title">MVS XML API</text>
+          <text x="720" y="104" class="svg-small">MV_XML_GetGenICamXML</text>
+
+          <rect x="930" y="20" width="210" height="65" class="xml-box xml-store"></rect>
+          <text x="950" y="50" class="svg-title">diagnostics/genicam/</text>
+          <text x="950" y="72" class="svg-small">保存 XML 文件</text>
+
+          <rect x="930" y="105" width="210" height="65" class="xml-box xml-store"></rect>
+          <text x="950" y="135" class="svg-title">GenICamXmlAnalyzer</text>
+          <text x="950" y="157" class="svg-small">解析功能节点</text>
+
+          <path d="M190 87 L235 87" class="xml-arrow"></path>
+          <path d="M420 87 L465 87" class="xml-arrow"></path>
+          <path d="M655 87 L700 87" class="xml-arrow"></path>
+          <path d="M885 66 L930 54" class="xml-arrow"></path>
+          <path d="M885 101 L930 137" class="xml-arrow"></path>
+        </svg>
+      </div>
+      <pre>export_genicam_xml()
+  -> MvsCameraBackend.get_genicam_xml(max_bytes)
+  -> MV_XML_GetGenICamXML()
+  -> diagnostics/genicam/{session_id}_{timestamp}.xml
+  -> GenICamXmlAnalyzer.list_features(xml)
+  <- GenICamXmlExport(path, bytes, feature_count, saved_at)</pre>
+
+      <h3>4.3 未来诊断与升级任务链路</h3>
+      <div class="diagram-wrap">
+        <svg width="1180" height="190" viewBox="0 0 1180 190" role="img" aria-label="未来诊断升级任务链">
+          <defs>
+            <marker id="jobArrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+              <path d="M0,0 L0,6 L9,3 z" fill="#475467"></path>
+            </marker>
+            <style>
+              .job-box { fill: #ffffff; stroke: #98a2b3; stroke-width: 1.5; rx: 8; stroke-dasharray: 7 5; }
+              .job-live { fill: #f5f3ff; stroke: #7c3aed; stroke-dasharray: none; }
+              .job-arrow { stroke: #475467; stroke-width: 1.7; fill: none; stroke-dasharray: 7 5; marker-end: url(#jobArrow); }
+            </style>
+          </defs>
+          <rect x="20" y="55" width="150" height="78" class="job-box job-live"></rect>
+          <text x="40" y="86" class="svg-title">Job Registry</text>
+          <text x="40" y="110" class="svg-small">已预留任务模型</text>
+
+          <rect x="220" y="30" width="185" height="62" class="job-box"></rect>
+          <text x="240" y="60" class="svg-title">Firmware Upgrade</text>
+          <text x="240" y="82" class="svg-small">MV_CC_LocalUpgrade</text>
+
+          <rect x="220" y="115" width="185" height="62" class="job-box"></rect>
+          <text x="240" y="145" class="svg-title">Packet Capture</text>
+          <text x="240" y="167" class="svg-small">tshark / Wireshark</text>
+
+          <rect x="455" y="55" width="200" height="78" class="job-box"></rect>
+          <text x="475" y="86" class="svg-title">Diagnostics Service</text>
+          <text x="475" y="110" class="svg-small">日志 / SDK统计 / pcap分析</text>
+
+          <rect x="705" y="55" width="200" height="78" class="job-box"></rect>
+          <text x="725" y="86" class="svg-title">Backend / Runtime</text>
+          <text x="725" y="110" class="svg-small">MVS SDK / tshark</text>
+
+          <rect x="955" y="55" width="190" height="78" class="job-box"></rect>
+          <text x="975" y="86" class="svg-title">诊断报告</text>
+          <text x="975" y="110" class="svg-small">diagnostics/ 输出</text>
+
+          <path d="M170 75 L220 60" class="job-arrow"></path>
+          <path d="M170 113 L220 145" class="job-arrow"></path>
+          <path d="M405 94 L455 94" class="job-arrow"></path>
+          <path d="M655 94 L705 94" class="job-arrow"></path>
+          <path d="M905 94 L955 94" class="job-arrow"></path>
+        </svg>
+      </div>
+      <div class="callout">这条链路当前只完成 <code>JobRegistry</code> 骨架。升级、抓包和诊断分析应作为后续任务实现，不应阻塞 MCP stdio 主调用。</div>
+    </section>
+
+    <section>
+      <h2>5. MCP 工具与服务层映射</h2>
       <table>
         <thead>
           <tr>
-            <th>工具</th>
-            <th>输入</th>
-            <th>输出</th>
+            <th>MCP Tool</th>
+            <th>服务层方法</th>
+            <th>状态</th>
             <th>说明</th>
           </tr>
         </thead>
         <tbody>
+          <tr><td><code>list_cameras</code></td><td><code>service.list_cameras</code></td><td class="status-done">已实现</td><td>枚举在线设备，默认使用 <code>mvs</code> 后端；传 <code>backend="xof"</code> 可枚举 XoF 采集卡相机。</td></tr>
+          <tr><td><code>list_frame_grabbers</code></td><td><code>service.list_frame_grabbers</code></td><td class="status-done">已实现</td><td>枚举 XoFLink 采集卡，返回采集卡 ID、型号、序列号、PCIe 信息等元数据。</td></tr>
+          <tr><td><code>open_camera</code></td><td><code>service.open_camera</code></td><td class="status-done">已实现</td><td>按 index、IP 或序列号打开相机；XoF 建议使用 <code>backend="xof"</code> 和 <code>session_id="xof"</code>。</td></tr>
+          <tr><td><code>close_camera</code></td><td><code>service.close_camera</code></td><td class="status-done">已实现</td><td>停止采集并释放 SDK 句柄。</td></tr>
+          <tr><td><code>get_camera_status</code></td><td><code>service.status</code></td><td class="status-done">已实现</td><td>返回 SDK 初始化、打开状态、采集状态和当前设备。</td></tr>
+          <tr><td><code>start_grabbing</code></td><td><code>service.start_grabbing</code></td><td class="status-done">已实现</td><td>启动 MVS 采集流。</td></tr>
+          <tr><td><code>stop_grabbing</code></td><td><code>service.stop_grabbing</code></td><td class="status-done">已实现</td><td>停止 MVS 采集流。</td></tr>
+          <tr><td><code>capture_image</code></td><td><code>service.capture_image</code></td><td class="status-done">已实现</td><td>获取一帧并保存到 <code>captures/</code>。</td></tr>
+          <tr><td><code>get_parameter</code></td><td><code>service.get_parameter</code></td><td class="status-done">已实现</td><td>兼容常用参数白名单读取。</td></tr>
+          <tr><td><code>set_parameter</code></td><td><code>service.set_parameter</code></td><td class="status-done">已实现</td><td>兼容常用参数白名单设置。</td></tr>
+          <tr><td><code>list_camera_sessions</code></td><td><code>service.list_sessions</code></td><td class="status-done">已实现</td><td>列出当前进程内相机会话。</td></tr>
+          <tr><td><code>get_node</code></td><td><code>service.get_node</code></td><td class="status-done">已实现</td><td>按 GenICam 节点名动态检测类型并读取。</td></tr>
+          <tr><td><code>set_node</code></td><td><code>service.set_node</code></td><td class="status-done">已实现</td><td>按 GenICam 节点类型动态设置。</td></tr>
+          <tr><td><code>execute_command_node</code></td><td><code>service.execute_command</code></td><td class="status-done">已实现</td><td>执行 Command 类型节点。</td></tr>
+          <tr><td><code>describe_feature</code></td><td><code>service.describe_feature</code></td><td class="status-done">已实现</td><td>查询节点类型、访问模式、读写能力。</td></tr>
+          <tr><td><code>export_genicam_xml</code></td><td><code>service.export_genicam_xml</code></td><td class="status-done">已实现</td><td>导出相机 XML 到 <code>diagnostics/genicam/</code>。</td></tr>
+          <tr><td><code>list_genicam_features</code></td><td><code>service.list_genicam_features</code></td><td class="status-done">已实现</td><td>解析 XML 并列出能力节点。</td></tr>
+          <tr><td><code>list_jobs</code></td><td><code>service.list_jobs</code></td><td class="status-done">已实现骨架</td><td>当前仅列出登记任务；升级和抓包任务尚未接入。</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>6. 数据模型</h2>
+      <table>
+        <thead>
           <tr>
-            <td><code>list_cameras</code></td>
-            <td>无</td>
-            <td>相机列表</td>
-            <td>枚举 GigE / USB / GenTL-GigE 设备，返回 index、型号、序列号、IP、可访问状态。</td>
+            <th>模型</th>
+            <th>核心字段</th>
+            <th>用途</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>CameraDevice</code></td>
+            <td><code>index</code>、<code>transport</code>、<code>model_name</code>、<code>serial_number</code>、<code>ip</code>、<code>accessible</code></td>
+            <td>设备枚举和打开相机时使用。</td>
           </tr>
           <tr>
-            <td><code>open_camera</code></td>
-            <td><code>index</code>、<code>ip</code>、<code>serial</code></td>
-            <td>当前状态</td>
-            <td>打开指定相机。未指定时优先匹配测试相机 <code>10.22.114.138</code> 或 <code>DA6216078</code>。</td>
+            <td><code>CameraStatus</code></td>
+            <td><code>sdk_initialized</code>、<code>opened</code>、<code>grabbing</code>、<code>current_device</code></td>
+            <td>表达相机会话状态。</td>
           </tr>
           <tr>
-            <td><code>close_camera</code></td>
-            <td>无</td>
-            <td>当前状态</td>
-            <td>停止采集并释放 SDK 句柄。</td>
+            <td><code>CaptureResult</code></td>
+            <td><code>path</code>、<code>format</code>、<code>width</code>、<code>height</code>、<code>pixel_type</code>、<code>frame_number</code></td>
+            <td>采图后返回给 MCP 客户端的图片元数据。</td>
           </tr>
           <tr>
-            <td><code>get_camera_status</code></td>
-            <td>无</td>
-            <td>当前状态</td>
-            <td>返回 SDK 初始化、打开状态、采集状态和当前设备信息。</td>
+            <td><code>ParameterValue</code></td>
+            <td><code>name</code>、<code>type</code>、<code>value</code>、<code>min</code>、<code>max</code>、<code>supported</code></td>
+            <td>参数和 GenICam 节点读写结果。</td>
           </tr>
           <tr>
-            <td><code>start_grabbing</code></td>
-            <td>无</td>
-            <td>当前状态</td>
-            <td>调用 MVS 开始采集接口。</td>
+            <td><code>CameraSessionInfo</code></td>
+            <td><code>session_id</code>、<code>backend</code>、<code>status</code></td>
+            <td>多会话和未来 UI 状态展示。</td>
           </tr>
           <tr>
-            <td><code>stop_grabbing</code></td>
-            <td>无</td>
-            <td>当前状态</td>
-            <td>调用 MVS 停止采集接口。</td>
+            <td><code>GenICamFeature</code></td>
+            <td><code>name</code>、<code>type</code>、<code>access_mode</code>、<code>readable</code>、<code>writable</code></td>
+            <td>相机能力节点描述。</td>
           </tr>
           <tr>
-            <td><code>capture_image</code></td>
-            <td><code>format</code>、<code>timeout_ms</code></td>
-            <td>图片路径和帧元数据</td>
-            <td>通过 <code>MV_CC_GetImageBuffer</code> 获取一帧，通过 <code>MV_CC_SaveImageToFileEx</code> 保存。</td>
+            <td><code>GenICamXmlExport</code></td>
+            <td><code>path</code>、<code>bytes</code>、<code>feature_count</code>、<code>saved_at</code></td>
+            <td>XML 导出结果。</td>
           </tr>
           <tr>
-            <td><code>get_parameter</code></td>
-            <td><code>name</code></td>
-            <td>参数值</td>
-            <td>支持 <code>ExposureTime</code>、<code>Gain</code>、<code>AcquisitionFrameRate</code>、<code>Width</code>、<code>Height</code>、<code>PixelFormat</code>。</td>
-          </tr>
-          <tr>
-            <td><code>set_parameter</code></td>
-            <td><code>name</code>、<code>value</code></td>
-            <td>设置后的参数值</td>
-            <td>按 float、int、enum、string 类型分发到对应 MVS SDK 接口。</td>
-          </tr>
-          <tr>
-            <td><code>get_node</code> / <code>set_node</code></td>
-            <td><code>name</code>、<code>value</code></td>
-            <td>节点值</td>
-            <td>先读取 GenICam 节点接口类型，再动态分发到 int、float、enum、bool、string 或 command 接口。</td>
-          </tr>
-          <tr>
-            <td><code>export_genicam_xml</code></td>
-            <td><code>session_id</code>、<code>max_bytes</code></td>
-            <td>XML 文件路径和能力节点数量</td>
-            <td>调用 <code>MV_XML_GetGenICamXML</code> 导出相机内部 XML 到 <code>diagnostics/genicam/</code>。</td>
-          </tr>
-          <tr>
-            <td><code>list_genicam_features</code></td>
-            <td><code>session_id</code>、<code>limit</code></td>
-            <td>能力节点列表</td>
-            <td>解析 GenICam XML，列出 Integer、Float、Enumeration、Boolean、Command、String、Category 等节点。</td>
-          </tr>
-          <tr>
-            <td><code>list_jobs</code></td>
-            <td>无</td>
-            <td>长任务列表</td>
-            <td>为后续升级、Wireshark/tshark 抓包和诊断分析预留统一任务通道。</td>
+            <td><code>JobInfo</code></td>
+            <td><code>job_id</code>、<code>type</code>、<code>status</code>、<code>message</code>、<code>result</code></td>
+            <td>升级、抓包和诊断等长任务状态。</td>
           </tr>
         </tbody>
       </table>
     </section>
 
     <section>
-      <h2>5. 采图时序</h2>
-      <pre>大模型客户端
-  -> open_camera(ip="10.22.114.138")
-  -> start_grabbing()
-  -> capture_image(format="jpg", timeout_ms=1000)
-       -> MV_CC_GetImageBuffer()
-       -> MV_CC_SaveImageToFileEx()
-       -> MV_CC_FreeImageBuffer()
-  <- { path, width, height, pixel_type, frame_number, saved_at }
-  -> stop_grabbing()
-  -> close_camera()</pre>
-      <p>实现中保证 <code>MV_CC_GetImageBuffer</code> 和 <code>MV_CC_FreeImageBuffer</code> 成对调用，避免 SDK 图像缓存被长时间占用。</p>
+      <h2>7. 扩展路线</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>方向</th>
+            <th>推荐落点</th>
+            <th>实现要点</th>
+            <th>当前状态</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>U3V / CML / CXP / XoF</td>
+            <td><code>backends/</code></td>
+            <td>U3V 可继续走 <code>MvsCameraBackend</code>；XoF v1 已通过 <code>MvCameraControl</code> 的 GenTL/XoF 设备类型接入；CML/CXP 和高级采集卡能力后续再评估 <code>MvFgBackend</code>。</td>
+            <td class="status-done">XoF v1 已实现</td>
+          </tr>
+          <tr>
+            <td>UI 界面</td>
+            <td>新增 HTTP/WebSocket adapter</td>
+            <td>UI 不直接调用 SDK，统一调用 <code>CameraApplicationService</code>；实时状态、采图预览、日志事件用 WebSocket 或 SSE。</td>
+            <td class="status-planned">预留</td>
+          </tr>
+          <tr>
+            <td>固件升级</td>
+            <td><code>jobs.py</code> + backend upgrade API</td>
+            <td>使用 MVS <code>MV_CC_LocalUpgrade</code> 和进度查询接口；升级必须作为长任务，避免阻塞 MCP stdio。</td>
+            <td class="status-planned">预留</td>
+          </tr>
+          <tr>
+            <td>更多节点读写</td>
+            <td><code>get_node</code> / <code>set_node</code></td>
+            <td>当前已按节点类型动态分发；后续可结合 XML 增加范围、枚举 symbolic、依赖关系和 UI 表单描述。</td>
+            <td class="status-done">基础已实现</td>
+          </tr>
+          <tr>
+            <td>诊断与抓包</td>
+            <td>未来 <code>diagnostics.py</code> + <code>JobRegistry</code></td>
+            <td>GigE 可接入 <code>tshark</code> 抓包；U3V/CXP/CML 更依赖 SDK 统计、驱动日志和采集卡日志。</td>
+            <td class="status-planned">预留</td>
+          </tr>
+          <tr>
+            <td>GenICam 能力分析</td>
+            <td><code>features.py</code></td>
+            <td>当前可列节点名称和类型；后续补充 DisplayName、Description、ToolTip、Visibility、EnumEntry 和依赖图。</td>
+            <td class="status-done">基础已实现</td>
+          </tr>
+        </tbody>
+      </table>
     </section>
 
     <section>
-      <h2>6. 部署和启动</h2>
-      <p>项目使用 editable 安装，方便后续修改代码后立即被 conda <code>ai</code> 环境加载。</p>
+      <h2>8. 当前验证结果</h2>
+      <ul>
+        <li><code>FastMCP</code> 在 conda <code>ai</code> 环境中可导入。</li>
+        <li>MCP 当前注册 18 个 tools，工具名与本文档第 5 节一致。</li>
+        <li>目标相机 <code>10.22.114.138</code> 网络可达，SDK 枚举型号 <code>MV-CL042-91GM</code>、序列号 <code>DA6216078</code>。</li>
+        <li>真实相机采图闭环已通过，图片可保存到 <code>captures/</code>。</li>
+        <li>通用节点能力已验证：可描述并读取 <code>ExposureTime</code> 节点。</li>
+        <li>GenICam XML 导出和能力节点解析已验证，XML 输出到 <code>diagnostics/genicam/</code>。</li>
+      </ul>
+      <div class="callout">运行约束：当前默认使用 <code>stdio</code> 作为 MCP 传输；XoF v1 复用 MvCameraControl 接入，建议使用独立 <code>session_id="xof"</code>；真实多相机并发、UI、独立 MVFGControl、抓包和升级还没有完成实现与压力验证。</div>
+    </section>
+
+    <section>
+      <h2>9. 部署与运行</h2>
       <pre>conda run -n ai python -m pip install -e .
 conda run -n ai python -m camera_mcp.server</pre>
-      <p>MCP 客户端配置：</p>
+
+      <p>MCP 客户端配置示例：</p>
       <pre>{
   "mcpServers": {
     "hikrobot-camera": {
@@ -493,27 +855,19 @@ conda run -n ai python -m camera_mcp.server</pre>
     }
   }
 }</pre>
+
+      <p>硬件冒烟测试：</p>
+      <pre>conda run -n ai python scripts\hardware_smoke.py</pre>
     </section>
 
     <section>
-      <h2>7. 验证结果</h2>
+      <h2>10. 设计边界</h2>
       <ul>
-        <li><code>FastMCP</code> 已能在 conda <code>ai</code> 环境中导入。</li>
-        <li>目标相机 <code>10.22.114.138</code> ping 可达。</li>
-        <li>SDK 枚举到 <code>MV-CL042-91GM</code>，序列号 <code>DA6216078</code>，index 为 <code>10</code>。</li>
-        <li>已完成真实采图，图片输出到 <code>captures/20260616_145834_630495_frame_1.jpg</code>。</li>
-        <li>已验证 <code>ExposureTime</code>、<code>Gain</code>、<code>Width</code>、<code>Height</code>、<code>PixelFormat</code> 参数读取。</li>
-      </ul>
-      <div class="note">注意：当前版本默认使用 <code>default</code> 会话，多会话边界已经建立，但还没有完成多相机并发压力测试；采集卡 SDK <code>MVFGControl</code> 仍未接入。</div>
-    </section>
-
-    <section>
-      <h2>8. 后续扩展</h2>
-      <ul>
-        <li>增加多相机会话 ID，让 MCP 工具可以同时控制多台相机。</li>
-        <li>增加触发模式、软触发、外触发、录像、图像格式转换和 ROI 配置。</li>
-        <li>增加 HTTP transport，用于跨进程或多客户端共享相机服务。</li>
-        <li>增加结构化错误码映射，把 MVS 常见错误转成更明确的中文诊断。</li>
+        <li>文档中标注为“未来”或“预留”的能力尚未实现，不能作为已交付功能使用。</li>
+        <li>当前 XoF v1 通过 <code>MvCameraControl</code> 的 GenTL/XoF 能力接入，未接入独立采集卡 SDK <code>MVFGControl</code>。</li>
+        <li>当前 MCP 响应不内联大图，只返回图片路径和元数据。</li>
+        <li>相机 SDK 运行依赖本机 MVS Runtime 和 <code>MvCameraControl.dll</code> 可被 Python 进程加载。</li>
+        <li>通用节点读写依赖相机 GenICam 节点访问权限；不可写、不可读、条件受限节点会返回 SDK 错误。</li>
       </ul>
     </section>
   </main>

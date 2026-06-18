@@ -14,7 +14,23 @@ class CameraDevice(BaseModel):
     manufacturer: str = ""
     ip: str | None = None
     host_ip: str | None = None
+    interface_id: str | None = None
+    device_id: str | None = None
+    device_version: str | None = None
     accessible: bool = False
+
+
+class FrameGrabberInfo(BaseModel):
+    index: int
+    interface_type: str
+    interface_id: str = ""
+    display_name: str = ""
+    serial_number: str = ""
+    model_name: str = ""
+    manufacturer: str = ""
+    device_version: str = ""
+    user_defined_name: str = ""
+    pcie_info: int = 0
 
 
 class CameraStatus(BaseModel):

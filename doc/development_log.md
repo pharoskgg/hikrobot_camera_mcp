@@ -1,0 +1,48 @@
+# 开发日志
+
+## 2026-06-18：XoF 采集卡相机接入 v1
+
+### 目标
+
+在不新增独立 `MvFgBackend` 的前提下，复用海康 `MvCameraControl` 的 GenTL/XoF 能力，让 MCP 服务具备 XoFLink 采集卡和 XoF 相机的第一版接入能力，同时保持原有 GigE/USB/GenTL-GigE 默认链路不变。
+
+### 主要变更
+
+- 新增 `FrameGrabberInfo` 数据模型，用于返回采集卡 ID、显示名、序列号、型号、厂商、版本和 PCIe 信息。
+- 扩展 `CameraDevice`，补充 `interface_id`、`device_id`、`device_version`，用于承载 XoF 相机元数据。
+- `MvsCameraBackend` 支持可配置设备枚举范围：
+  - `mvs` 后端保持原有 `GigE + USB3 + GenTL-GigE`。
+  - `xof` 后端只枚举 `MV_GENTL_XOF_DEVICE`。
+- 新增 `list_frame_grabbers(interface_type="xof")`，通过 `MV_CC_EnumInterfaces` 和 `MV_INTERFACE_INFO_LIST` 枚举 XoFLink 采集卡。
+- XoF 相机解析使用 `stXoFInfo`，不依赖 GigE 的 IP 字段。
+- XoF 的 `MV_CC_IsDeviceAccessible` 结果仅作为状态展示，不作为打开前硬阻断。
+- SDK 初始化和反初始化改为进程级共享引用计数，避免多个 backend/session 互相影响。
+- `list_cameras()` 改用临时后端枚举，避免默认 `default/mvs` 会话阻塞 `backend="xof"` 的枚举。
+- 同一 `session_id` 不允许切换后端，避免一个会话在 `mvs` 和 `xof` 之间静默复用。
+- README 和架构设计文档已更新 XoF v1 能力边界，并保留独立 `MVFGControl` 后端作为后续方向。
+
+### 验证结果
+
+- `python -m compileall src scripts`：通过。
+- `list_frame_grabbers(interface_type="xof")`：当前环境返回空列表。
+- `list_cameras(backend="xof")`：当前环境返回空列表。
+- `camera_mcp.server` 导入验证：通过。
+- 默认 MVS 枚举：成功枚举到多台 GigE 设备。
+- `conda run -n ai python scripts\hardware_smoke.py`：通过。
+  - 测试相机：`10.22.114.138`
+  - 型号：`MV-CL042-91GM`
+  - 序列号：`DA6216078`
+  - 输出图片：`captures\20260618_101604_575133_frame_1.jpg`
+  - 图像尺寸：`4096 x 480`
+
+### 使用提示
+
+- 默认相机链路继续使用 `backend="mvs"` 和 `session_id="default"`。
+- XoF 相机建议使用 `backend="xof"` 和 `session_id="xof"`。
+- XoF v1 只覆盖采集卡枚举、XoF 相机枚举、打开、采图、参数/节点读写和 GenICam XML 导出。
+
+### 后续边界
+
+- 暂未接入独立采集卡 SDK `MVFGControl`。
+- 暂未实现采集卡高级缓存管理、驱动日志、采集卡诊断和复杂多相机压力验证。
+- 当前 XoF 硬件验证环境未枚举到 XoF 采集卡或 XoF 相机，后续接入真实 XoF 硬件后需要补充硬件冒烟记录。

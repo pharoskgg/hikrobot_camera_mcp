@@ -1,6 +1,6 @@
 # 海康工业相机 MCP
 
-这是一个基于海康 MVS SDK 的 Python MCP 服务，面向本机工业相机控制。当前版本使用 `MvCameraControl`，覆盖枚举、打开、关闭、采集、保存图片、常用参数读写，并已经拆分出后端、会话、服务、GenICam 特性和长任务登记层，便于后续接入 UI、MVFG 采集卡、诊断和升级能力。
+这是一个基于海康 MVS SDK 的 Python MCP 服务，面向本机工业相机控制。当前版本使用 `MvCameraControl`，覆盖枚举、打开、关闭、采集、保存图片、常用参数读写，并已经拆分出后端、会话、服务、GenICam 特性和长任务登记层。第一版 XoF 采集卡相机接入复用 `MvCameraControl` 的 GenTL/XoF 能力；独立 `MVFGControl` 后端仍作为后续高级采集卡能力方向。
 
 ## 运行环境
 
@@ -46,7 +46,10 @@ conda run -n ai python scripts\hardware_smoke.py
 ## 工具列表
 
 - `list_cameras()`：枚举在线相机。
+- `list_cameras(backend="xof")`：枚举 XoFLink 采集卡下的在线相机。
+- `list_frame_grabbers(interface_type="xof")`：枚举 XoFLink 采集卡。
 - `open_camera(index=0, ip=None, serial=None)`：打开相机，未指定时优先匹配测试相机。
+- `open_camera(backend="xof", session_id="xof", serial=None)`：打开 XoFLink 采集卡下的相机，建议使用独立 `xof` 会话。
 - `close_camera()`：关闭相机并释放句柄。
 - `get_camera_status()`：查看 SDK、打开和采集状态。
 - `start_grabbing()` / `stop_grabbing()`：开始或停止采集。
@@ -73,5 +76,6 @@ conda run -n ai python scripts\hardware_smoke.py
 
 - MCP 响应只返回图片路径和元数据，不返回 base64 大图。
 - 当前默认使用 `default` 会话；多会话边界已建立，但还没有做多相机并发压力测试。
-- 当前还不接入采集卡 SDK `MVFGControl`，但已预留 `backends/` 后端边界。
+- 当前 XoF v1 通过 `MvCameraControl` 的 GenTL/XoF 设备类型接入，不包含采集卡高级缓存、驱动日志或独立 `MVFGControl` 绑定。
+- 若同时使用普通 MVS 相机和 XoF 相机，建议普通相机使用默认 `session_id="default"`，XoF 相机使用 `session_id="xof"`。
 - 如果启动时提示找不到 `MvCameraControl.dll`，请确认 MVS 运行环境已安装，且相关目录已加入系统 `PATH`。

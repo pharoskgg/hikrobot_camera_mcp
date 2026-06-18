@@ -11,6 +11,7 @@ from .models import (
     CameraSessionInfo,
     CameraStatus,
     CaptureResult,
+    FrameGrabberInfo,
     GenICamFeature,
     GenICamXmlExport,
     JobInfo,
@@ -33,7 +34,22 @@ class CameraApplicationService:
         self.xml_analyzer = GenICamXmlAnalyzer()
 
     def list_cameras(self, backend: str = "mvs", session_id: str = "default") -> list[CameraDevice]:
-        return self.sessions.get_or_create(session_id, backend).backend.list_cameras()
+        camera_backend = self.sessions.create_backend(backend, register_atexit=False)
+        try:
+            return camera_backend.list_cameras()
+        finally:
+            shutdown = getattr(camera_backend, "shutdown", None)
+            if callable(shutdown):
+                shutdown()
+
+    def list_frame_grabbers(self, interface_type: str = "xof", backend: str = "xof") -> list[FrameGrabberInfo]:
+        camera_backend = self.sessions.create_backend(backend, register_atexit=False)
+        try:
+            return camera_backend.list_frame_grabbers(interface_type=interface_type)
+        finally:
+            shutdown = getattr(camera_backend, "shutdown", None)
+            if callable(shutdown):
+                shutdown()
 
     def open_camera(
         self,

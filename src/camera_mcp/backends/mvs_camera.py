@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ..models import CameraDevice, CameraStatus, CaptureResult, GenICamFeature, ParameterValue
+from ..models import CameraDevice, CameraStatus, CaptureResult, FrameGrabberInfo, GenICamFeature, ParameterValue
 
 VENDOR_DIR = Path(__file__).resolve().parents[1] / "vendor" / "MvImport"
 if str(VENDOR_DIR) not in sys.path:
@@ -18,7 +18,9 @@ if str(VENDOR_DIR) not in sys.path:
 from CameraParams_const import (  # type: ignore  # noqa: E402
     MV_ACCESS_Exclusive,
     MV_GENTL_GIGE_DEVICE,
+    MV_GENTL_XOF_DEVICE,
     MV_GIGE_DEVICE,
+    MV_XOF_INTERFACE,
     MV_USB_DEVICE,
 )
 from CameraParams_header import (  # type: ignore  # noqa: E402
@@ -40,6 +42,7 @@ from CameraParams_header import (  # type: ignore  # noqa: E402
     MVCC_STRINGVALUE,
     MV_CC_DEVICE_INFO,
     MV_CC_DEVICE_INFO_LIST,
+    MV_INTERFACE_INFO_LIST,
     MV_FRAME_OUT,
     MV_SAVE_IMAGE_TO_FILE_PARAM_EX,
     MV_Image_Bmp,
@@ -53,6 +56,12 @@ from MvErrorDefine_const import MV_E_NODATA, MV_OK  # type: ignore  # noqa: E402
 TEST_CAMERA_IP = "10.22.114.138"
 TEST_CAMERA_MODEL = "MV-CL042-91GM"
 TEST_CAMERA_SERIAL = "DA6216078"
+DEFAULT_DEVICE_LAYER_MASK = MV_GIGE_DEVICE | MV_USB_DEVICE | MV_GENTL_GIGE_DEVICE
+XOF_DEVICE_LAYER_MASK = MV_GENTL_XOF_DEVICE
+
+_SDK_LOCK = threading.RLock()
+_SDK_REF_COUNT = 0
+_SDK_INITIALIZED = False
 
 
 class CameraMcpError(RuntimeError):
@@ -82,10 +91,42 @@ def _int_to_ip(value: int) -> str:
     return ".".join(str((int(value) >> shift) & 0xFF) for shift in (24, 16, 8, 0))
 
 
+def _acquire_sdk() -> None:
+    global _SDK_INITIALIZED, _SDK_REF_COUNT
+    with _SDK_LOCK:
+        if not _SDK_INITIALIZED:
+            ret = MvCamera.MV_CC_Initialize()
+            _check(ret, "初始化MVS SDK")
+            _SDK_INITIALIZED = True
+        _SDK_REF_COUNT += 1
+
+
+def _release_sdk() -> None:
+    global _SDK_INITIALIZED, _SDK_REF_COUNT
+    with _SDK_LOCK:
+        if _SDK_REF_COUNT <= 0:
+            return
+        _SDK_REF_COUNT -= 1
+        if _SDK_REF_COUNT == 0 and _SDK_INITIALIZED:
+            MvCamera.MV_CC_Finalize()
+            _SDK_INITIALIZED = False
+
+
+def _is_sdk_initialized() -> bool:
+    with _SDK_LOCK:
+        return _SDK_INITIALIZED
+
+
 class MvsCameraBackend:
-    def __init__(self, capture_dir: Path | None = None):
+    def __init__(
+        self,
+        capture_dir: Path | None = None,
+        device_layer_mask: int = DEFAULT_DEVICE_LAYER_MASK,
+        register_atexit: bool = True,
+    ):
         self.capture_dir = capture_dir or Path.cwd() / "captures"
         self.capture_dir.mkdir(parents=True, exist_ok=True)
+        self.device_layer_mask = device_layer_mask
         self._lock = threading.RLock()
         self._sdk_initialized = False
         self._device_list = MV_CC_DEVICE_INFO_LIST()
@@ -94,14 +135,14 @@ class MvsCameraBackend:
         self._current_device: CameraDevice | None = None
         self._opened = False
         self._grabbing = False
-        atexit.register(self.shutdown)
+        if register_atexit:
+            atexit.register(self.shutdown)
 
     def initialize(self) -> None:
         with self._lock:
             if self._sdk_initialized:
                 return
-            ret = MvCamera.MV_CC_Initialize()
-            _check(ret, "初始化MVS SDK")
+            _acquire_sdk()
             self._sdk_initialized = True
 
     def shutdown(self) -> None:
@@ -111,15 +152,14 @@ class MvsCameraBackend:
                     self.close_camera()
             finally:
                 if self._sdk_initialized:
-                    MvCamera.MV_CC_Finalize()
+                    _release_sdk()
                     self._sdk_initialized = False
 
     def list_cameras(self) -> list[CameraDevice]:
         with self._lock:
             self.initialize()
             self._device_list = MV_CC_DEVICE_INFO_LIST()
-            layer_type = MV_GIGE_DEVICE | MV_USB_DEVICE | MV_GENTL_GIGE_DEVICE
-            ret = MvCamera.MV_CC_EnumDevices(layer_type, self._device_list)
+            ret = MvCamera.MV_CC_EnumDevices(self.device_layer_mask, self._device_list)
             _check(ret, "枚举相机")
 
             self._devices = []
@@ -128,6 +168,33 @@ class MvsCameraBackend:
                 device = self._parse_device(index, raw_info)
                 self._devices.append((device, raw_info))
             return [device for device, _ in self._devices]
+
+    def list_frame_grabbers(self, interface_type: str = "xof") -> list[FrameGrabberInfo]:
+        with self._lock:
+            self.initialize()
+            interface_mask = _interface_mask(interface_type)
+            interface_list = MV_INTERFACE_INFO_LIST()
+            ret = MvCamera.MV_CC_EnumInterfaces(interface_mask, interface_list)
+            _check(ret, "枚举采集卡")
+
+            frame_grabbers: list[FrameGrabberInfo] = []
+            for index in range(int(interface_list.nInterfaceNum)):
+                raw_info = interface_list.pInterfaceInfos[index].contents
+                frame_grabbers.append(
+                    FrameGrabberInfo(
+                        index=index,
+                        interface_type=_frame_grabber_type_name(int(raw_info.nTLayerType)),
+                        interface_id=_c_array_to_str(raw_info.chInterfaceID),
+                        display_name=_c_array_to_str(raw_info.chDisplayName),
+                        serial_number=_c_array_to_str(raw_info.chSerialNumber),
+                        model_name=_c_array_to_str(raw_info.chModelName),
+                        manufacturer=_c_array_to_str(raw_info.chManufacturer),
+                        device_version=_c_array_to_str(raw_info.chDeviceVersion),
+                        user_defined_name=_c_array_to_str(raw_info.chUserDefinedName),
+                        pcie_info=int(raw_info.nPCIEInfo),
+                    )
+                )
+            return frame_grabbers
 
     def open_camera(
         self,
@@ -145,7 +212,7 @@ class MvsCameraBackend:
 
             selected_index = self._select_device(devices, index, ip, serial)
             device, info = self._devices[selected_index]
-            if not device.accessible:
+            if not device.accessible and int(info.nTLayerType) != MV_GENTL_XOF_DEVICE:
                 raise CameraMcpError(f"相机不可访问：index={selected_index}, serial={device.serial_number}")
 
             camera = MvCamera()
@@ -182,7 +249,7 @@ class MvsCameraBackend:
 
     def status(self) -> CameraStatus:
         return CameraStatus(
-            sdk_initialized=self._sdk_initialized,
+            sdk_initialized=self._sdk_initialized and _is_sdk_initialized(),
             opened=self._opened,
             grabbing=self._grabbing,
             current_device=self._current_device,
@@ -398,6 +465,9 @@ class MvsCameraBackend:
         manufacturer = ""
         ip = None
         host_ip = None
+        interface_id = None
+        device_id = None
+        device_version = None
 
         if int(info.nTLayerType) in {MV_GIGE_DEVICE, MV_GENTL_GIGE_DEVICE}:
             gige = info.SpecialInfo.stGigEInfo
@@ -413,6 +483,15 @@ class MvsCameraBackend:
             serial = _c_array_to_str(usb.chSerialNumber)
             user_name = _c_array_to_str(usb.chUserDefinedName)
             manufacturer = _c_array_to_str(usb.chManufacturerName)
+        elif int(info.nTLayerType) == MV_GENTL_XOF_DEVICE:
+            xof = info.SpecialInfo.stXoFInfo
+            model_name = _c_array_to_str(xof.chModelName)
+            serial = _c_array_to_str(xof.chSerialNumber)
+            user_name = _c_array_to_str(xof.chUserDefinedName)
+            manufacturer = _c_array_to_str(xof.chManufacturerInfo) or _c_array_to_str(xof.chVendorName)
+            interface_id = _c_array_to_str(xof.chInterfaceID)
+            device_id = _c_array_to_str(xof.chDeviceID)
+            device_version = _c_array_to_str(xof.chDeviceVersion)
 
         accessible = bool(MvCamera.MV_CC_IsDeviceAccessible(info, MV_ACCESS_Exclusive))
         return CameraDevice(
@@ -424,6 +503,9 @@ class MvsCameraBackend:
             manufacturer=manufacturer,
             ip=ip,
             host_ip=host_ip,
+            interface_id=interface_id,
+            device_id=device_id,
+            device_version=device_version,
             accessible=accessible,
         )
 
@@ -494,7 +576,22 @@ def _transport_name(layer_type: int) -> str:
         return "GenTL-GigE"
     if layer_type == MV_USB_DEVICE:
         return "USB3"
+    if layer_type == MV_GENTL_XOF_DEVICE:
+        return "XoF"
     return f"Unknown({layer_type})"
+
+
+def _interface_mask(interface_type: str) -> int:
+    normalized = interface_type.lower()
+    if normalized in {"xof", "xoflink"}:
+        return MV_XOF_INTERFACE
+    raise CameraMcpError(f"暂不支持采集卡类型：{interface_type}")
+
+
+def _frame_grabber_type_name(interface_type: int) -> str:
+    if interface_type == MV_XOF_INTERFACE:
+        return "XoF"
+    return f"Unknown({interface_type})"
 
 
 def _interface_type_name(interface_type: int) -> str:

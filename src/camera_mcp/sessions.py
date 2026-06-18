@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .backends import MvsCameraBackend
+from .backends.mvs_camera import DEFAULT_DEVICE_LAYER_MASK, XOF_DEVICE_LAYER_MASK
 from .backends.base import CameraBackend
 from .models import CameraSessionInfo
 
@@ -31,9 +32,12 @@ class CameraSessionRegistry:
 
     def get_or_create(self, session_id: str = "default", backend: str = "mvs") -> CameraSession:
         if session_id in self._sessions:
-            return self._sessions[session_id]
+            session = self._sessions[session_id]
+            if session.backend_name != backend:
+                raise ValueError(f"会话 {session_id} 已绑定后端 {session.backend_name}，不能切换为 {backend}")
+            return session
 
-        camera_backend = self._create_backend(backend)
+        camera_backend = self.create_backend(backend)
         session = CameraSession(session_id=session_id, backend_name=backend, backend=camera_backend)
         self._sessions[session_id] = session
         return session
@@ -55,7 +59,17 @@ class CameraSessionRegistry:
             if callable(close):
                 close()
 
-    def _create_backend(self, backend: str) -> CameraBackend:
-        if backend != "mvs":
-            raise ValueError(f"暂不支持后端：{backend}")
-        return MvsCameraBackend(capture_dir=self.capture_dir)
+    def create_backend(self, backend: str, register_atexit: bool = True) -> CameraBackend:
+        if backend == "mvs":
+            return MvsCameraBackend(
+                capture_dir=self.capture_dir,
+                device_layer_mask=DEFAULT_DEVICE_LAYER_MASK,
+                register_atexit=register_atexit,
+            )
+        if backend == "xof":
+            return MvsCameraBackend(
+                capture_dir=self.capture_dir,
+                device_layer_mask=XOF_DEVICE_LAYER_MASK,
+                register_atexit=register_atexit,
+            )
+        raise ValueError(f"暂不支持后端：{backend}")

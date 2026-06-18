@@ -13,8 +13,14 @@ service = CameraApplicationService(root_dir=Path.cwd())
 
 @mcp.tool()
 def list_cameras(backend: str = "mvs", session_id: str = "default") -> list[dict[str, Any]]:
-    """枚举当前在线的海康工业相机。"""
+    """枚举当前在线的海康工业相机；XoF 相机请传 backend="xof"。"""
     return dump_model(service.list_cameras(backend=backend, session_id=session_id))
+
+
+@mcp.tool()
+def list_frame_grabbers(interface_type: str = "xof", backend: str = "xof") -> list[dict[str, Any]]:
+    """枚举采集卡；当前第一版支持 XoFLink 采集卡。"""
+    return dump_model(service.list_frame_grabbers(interface_type=interface_type, backend=backend))
 
 
 @mcp.tool()
@@ -25,7 +31,7 @@ def open_camera(
     session_id: str = "default",
     backend: str = "mvs",
 ) -> dict[str, Any]:
-    """打开相机；可按 index、IP 或序列号选择，默认优先测试相机。"""
+    """打开相机；XoF 建议传 backend="xof" 且 session_id="xof"。"""
     return dump_model(service.open_camera(index=index, ip=ip, serial=serial, session_id=session_id, backend=backend))
 
 
