@@ -42,8 +42,13 @@ class CameraApplicationService:
             if callable(shutdown):
                 shutdown()
 
-    def list_frame_grabbers(self, interface_type: str = "xof", backend: str = "xof") -> list[FrameGrabberInfo]:
-        camera_backend = self.sessions.create_backend(backend, register_atexit=False)
+    def list_frame_grabbers(self, interface_type: str = "xof", backend: str | None = None) -> list[FrameGrabberInfo]:
+        normalized_interface = interface_type.lower()
+        backend_name = backend or {
+            "coaxpress": "cxp",
+            "xoflink": "xof",
+        }.get(normalized_interface, normalized_interface)
+        camera_backend = self.sessions.create_backend(backend_name, register_atexit=False)
         try:
             return camera_backend.list_frame_grabbers(interface_type=interface_type)
         finally:

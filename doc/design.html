@@ -257,8 +257,8 @@
           可导出相机内部 XML 到 <code>diagnostics/genicam/</code>，并解析能力节点清单。
         </div>
         <div class="summary-item">
-          <strong>已实现：XoF v1，预留：UI、MVFG、诊断、升级</strong>
-          XoF 采集卡相机第一版复用 MvCameraControl 的 GenTL/XoF 能力；独立 MVFGControl、UI、Wireshark/tshark 抓包、固件升级仍为后续方向。
+          <strong>已实现：CXP、XoF v1，预留：UI、MVFG、诊断、升级</strong>
+          CXP 与 XoF 采集卡相机复用 MvCameraControl 的 GenTL 能力；独立 MVFGControl、UI、Wireshark/tshark 抓包、固件升级仍为后续方向。
         </div>
       </div>
     </section>
@@ -350,7 +350,7 @@
           <rect x="1100" y="225" width="215" height="120" class="box future"></rect>
           <text x="1123" y="256" class="svg-title">未来 MvFgBackend</text>
           <text x="1123" y="283" class="svg-text">MVFGControl</text>
-          <text x="1123" y="306" class="svg-small">CML / CXP / XoF 采集卡</text>
+          <text x="1123" y="306" class="svg-small">CML / 采集卡高级能力</text>
           <text x="1123" y="327" class="svg-small">对齐 CameraBackend 协议</text>
 
           <rect x="1100" y="380" width="215" height="120" class="box future"></rect>
@@ -398,10 +398,10 @@
           <text x="873" y="666" class="svg-small">MV-CL042-91GM</text>
           <text x="873" y="688" class="svg-small">序列号：DA6216078</text>
 
-          <rect x="1135" y="585" width="180" height="120" class="box future"></rect>
-          <text x="1157" y="616" class="svg-title">未来其他接口</text>
-          <text x="1157" y="643" class="svg-small">U3V / CML / CXP / XoF</text>
-          <text x="1157" y="666" class="svg-small">通过 backend 扩展接入</text>
+          <rect x="1135" y="585" width="180" height="120" class="box runtime"></rect>
+          <text x="1157" y="616" class="svg-title">CXP 线阵相机</text>
+          <text x="1157" y="643" class="svg-small">MV-CL08T5-500Y4M</text>
+          <text x="1157" y="666" class="svg-small">backend：cxp</text>
 
           <path d="M225 118 L275 118" class="arrow-blue"></path>
           <path d="M495 126 L540 126" class="arrow"></path>
@@ -421,7 +421,7 @@
           <path d="M1100 130 C1010 190, 725 350, 695 410" class="arrow"></path>
           <path d="M695 515 L695 545" class="arrow"></path>
           <path d="M800 598 L850 640" class="arrow"></path>
-          <path d="M1100 640 L1135 640" class="arrow dash"></path>
+          <path d="M1100 640 L1135 640" class="arrow"></path>
           <path d="M1060 440 L1100 440" class="arrow dash"></path>
 
           <path d="M590 462 L540 462" class="arrow"></path>
@@ -449,7 +449,7 @@
         <span><i class="dot slate"></i> 本地文件输出和兼容层</span>
       </div>
 
-      <div class="callout">虚线框和虚线箭头表示预留扩展边界。当前 XoF v1 通过 MvCameraControl 接入；独立 MVFGControl、UI、抓包和升级功能仍未完成。</div>
+      <div class="callout">虚线框和虚线箭头表示预留扩展边界。当前 CXP 与 XoF v1 通过 MvCameraControl 接入；独立 MVFGControl、UI、抓包和升级功能仍未完成。</div>
     </section>
 
     <section>
@@ -492,7 +492,7 @@
             <td>MVS 后端</td>
             <td><code>backends/mvs_camera.py</code></td>
             <td>封装 <code>MvCameraControl</code>：设备枚举、打开、采集、保存图片、节点读写、XML 导出、错误码转换。</td>
-            <td>当前真实硬件能力集中在这里；XoF v1 复用 MvCameraControl 的 GenTL/XoF 能力，后续 CXP/CML 或高级采集卡能力可拆分专用 backend。</td>
+            <td>当前真实硬件能力集中在这里；CXP 与 XoF v1 复用 MvCameraControl 的 GenTL 能力，后续 CML 或高级采集卡能力可拆分专用 backend。</td>
           </tr>
           <tr>
             <td>GenICam 分析</td>
@@ -698,9 +698,9 @@
           </tr>
         </thead>
         <tbody>
-          <tr><td><code>list_cameras</code></td><td><code>service.list_cameras</code></td><td class="status-done">已实现</td><td>枚举在线设备，默认使用 <code>mvs</code> 后端；传 <code>backend="xof"</code> 可枚举 XoF 采集卡相机。</td></tr>
-          <tr><td><code>list_frame_grabbers</code></td><td><code>service.list_frame_grabbers</code></td><td class="status-done">已实现</td><td>枚举 XoFLink 采集卡，返回采集卡 ID、型号、序列号、PCIe 信息等元数据。</td></tr>
-          <tr><td><code>open_camera</code></td><td><code>service.open_camera</code></td><td class="status-done">已实现</td><td>按 index、IP 或序列号打开相机；XoF 建议使用 <code>backend="xof"</code> 和 <code>session_id="xof"</code>。</td></tr>
+          <tr><td><code>list_cameras</code></td><td><code>service.list_cameras</code></td><td class="status-done">已实现</td><td>枚举在线设备，默认使用 <code>mvs</code> 后端；传 <code>backend="cxp"</code> 或 <code>backend="xof"</code> 可枚举对应采集卡相机。</td></tr>
+          <tr><td><code>list_frame_grabbers</code></td><td><code>service.list_frame_grabbers</code></td><td class="status-done">已实现</td><td>枚举 CXP 或 XoFLink 采集卡，返回采集卡 ID、型号、序列号、PCIe 信息等元数据。</td></tr>
+          <tr><td><code>open_camera</code></td><td><code>service.open_camera</code></td><td class="status-done">已实现</td><td>按 index、IP 或序列号打开相机；CXP/XoF 建议使用同名 backend 和独立 session。</td></tr>
           <tr><td><code>close_camera</code></td><td><code>service.close_camera</code></td><td class="status-done">已实现</td><td>停止采集并释放 SDK 句柄。</td></tr>
           <tr><td><code>get_camera_status</code></td><td><code>service.status</code></td><td class="status-done">已实现</td><td>返回 SDK 初始化、打开状态、采集状态和当前设备。</td></tr>
           <tr><td><code>start_grabbing</code></td><td><code>service.start_grabbing</code></td><td class="status-done">已实现</td><td>启动 MVS 采集流。</td></tr>
@@ -790,8 +790,8 @@
           <tr>
             <td>U3V / CML / CXP / XoF</td>
             <td><code>backends/</code></td>
-            <td>U3V 可继续走 <code>MvsCameraBackend</code>；XoF v1 已通过 <code>MvCameraControl</code> 的 GenTL/XoF 设备类型接入；CML/CXP 和高级采集卡能力后续再评估 <code>MvFgBackend</code>。</td>
-            <td class="status-done">XoF v1 已实现</td>
+            <td>U3V 继续走 <code>MvsCameraBackend</code>；CXP 与 XoF v1 已通过 <code>MvCameraControl</code> 的 GenTL 设备类型接入；CML 和高级采集卡能力后续再评估 <code>MvFgBackend</code>。</td>
+            <td class="status-done">CXP、XoF v1 已实现</td>
           </tr>
           <tr>
             <td>UI 界面</td>
@@ -836,8 +836,9 @@
         <li>真实相机采图闭环已通过，图片可保存到 <code>captures/</code>。</li>
         <li>通用节点能力已验证：可描述并读取 <code>ExposureTime</code> 节点。</li>
         <li>GenICam XML 导出和能力节点解析已验证，XML 输出到 <code>diagnostics/genicam/</code>。</li>
+        <li>CXP 采集卡 <code>MV-GY1004</code> 和相机 <code>MV-CL08T5-500Y4M</code> 已完成真机枚举、打开、采流、8192×2048 单帧保存、参数读写和关闭验证。</li>
       </ul>
-      <div class="callout">运行约束：当前默认使用 <code>stdio</code> 作为 MCP 传输；XoF v1 复用 MvCameraControl 接入，建议使用独立 <code>session_id="xof"</code>；真实多相机并发、UI、独立 MVFGControl、抓包和升级还没有完成实现与压力验证。</div>
+      <div class="callout">运行约束：当前默认使用 <code>stdio</code> 作为 MCP 传输；CXP 与 XoF v1 复用 MvCameraControl 接入，建议分别使用独立 <code>session_id="cxp"</code> 和 <code>session_id="xof"</code>；真实多相机并发、UI、独立 MVFGControl、抓包和升级还没有完成实现与压力验证。</div>
     </section>
 
     <section>
@@ -857,14 +858,15 @@ conda run -n ai python -m camera_mcp.server</pre>
 }</pre>
 
       <p>硬件冒烟测试：</p>
-      <pre>conda run -n ai python scripts\hardware_smoke.py</pre>
+      <pre>conda run -n ai python scripts\hardware_smoke.py
+conda run -n ai python scripts\cxp_hardware_smoke.py</pre>
     </section>
 
     <section>
       <h2>10. 设计边界</h2>
       <ul>
         <li>文档中标注为“未来”或“预留”的能力尚未实现，不能作为已交付功能使用。</li>
-        <li>当前 XoF v1 通过 <code>MvCameraControl</code> 的 GenTL/XoF 能力接入，未接入独立采集卡 SDK <code>MVFGControl</code>。</li>
+        <li>当前 CXP 与 XoF v1 通过 <code>MvCameraControl</code> 的 GenTL 能力接入，未接入独立采集卡 SDK <code>MVFGControl</code>。</li>
         <li>当前 MCP 响应不内联大图，只返回图片路径和元数据。</li>
         <li>相机 SDK 运行依赖本机 MVS Runtime 和 <code>MvCameraControl.dll</code> 可被 Python 进程加载。</li>
         <li>通用节点读写依赖相机 GenICam 节点访问权限；不可写、不可读、条件受限节点会返回 SDK 错误。</li>

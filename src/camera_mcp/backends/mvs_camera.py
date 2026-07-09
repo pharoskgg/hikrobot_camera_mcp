@@ -17,11 +17,13 @@ if str(VENDOR_DIR) not in sys.path:
 
 from CameraParams_const import (  # type: ignore  # noqa: E402
     MV_ACCESS_Exclusive,
+    MV_CXP_INTERFACE,
+    MV_GENTL_CXP_DEVICE,
     MV_GENTL_GIGE_DEVICE,
     MV_GENTL_XOF_DEVICE,
     MV_GIGE_DEVICE,
-    MV_XOF_INTERFACE,
     MV_USB_DEVICE,
+    MV_XOF_INTERFACE,
 )
 from CameraParams_header import (  # type: ignore  # noqa: E402
     AM_NA,
@@ -57,6 +59,7 @@ TEST_CAMERA_IP = "10.22.114.138"
 TEST_CAMERA_MODEL = "MV-CL042-91GM"
 TEST_CAMERA_SERIAL = "DA6216078"
 DEFAULT_DEVICE_LAYER_MASK = MV_GIGE_DEVICE | MV_USB_DEVICE | MV_GENTL_GIGE_DEVICE
+CXP_DEVICE_LAYER_MASK = MV_GENTL_CXP_DEVICE
 XOF_DEVICE_LAYER_MASK = MV_GENTL_XOF_DEVICE
 
 _SDK_LOCK = threading.RLock()
@@ -312,25 +315,43 @@ class MvsCameraBackend:
     def get_parameter(self, name: str) -> ParameterValue:
         with self._lock:
             camera = self._require_camera()
-            return self._read_node(camera, name, _parameter_type(name))
+            ptype = _parameter_type(name)
+            candidates = _parameter_node_candidates(name)
+            for index, candidate in enumerate(candidates):
+                try:
+                    value = self._read_node(camera, candidate, ptype)
+                    if candidate != name:
+                        return value.model_copy(update={"name": name})
+                    return value
+                except CameraMcpError:
+                    if index == len(candidates) - 1:
+                        raise
+            raise CameraMcpError(f"读取参数{name}失败")
 
     def set_parameter(self, name: str, value: int | float | str) -> ParameterValue:
         with self._lock:
             camera = self._require_camera()
             ptype = _parameter_type(name)
-            if ptype == "float":
-                if name == "ExposureTime":
-                    camera.MV_CC_SetEnumValue("ExposureAuto", 0)
-                _check(camera.MV_CC_SetFloatValue(name, float(value)), f"设置参数{name}")
-            elif ptype == "int":
-                _check(camera.MV_CC_SetIntValueEx(name, int(value)), f"设置参数{name}")
-            elif ptype == "enum":
-                if isinstance(value, str) and not value.isdigit():
-                    _check(camera.MV_CC_SetEnumValueByString(name, value), f"设置参数{name}")
-                else:
-                    _check(camera.MV_CC_SetEnumValue(name, int(value)), f"设置参数{name}")
-            else:
-                _check(camera.MV_CC_SetStringValue(name, str(value)), f"设置参数{name}")
+            candidates = _parameter_node_candidates(name)
+            for index, candidate in enumerate(candidates):
+                try:
+                    if ptype == "float":
+                        if name == "ExposureTime":
+                            camera.MV_CC_SetEnumValue("ExposureAuto", 0)
+                        _check(camera.MV_CC_SetFloatValue(candidate, float(value)), f"设置参数{name}")
+                    elif ptype == "int":
+                        _check(camera.MV_CC_SetIntValueEx(candidate, int(value)), f"设置参数{name}")
+                    elif ptype == "enum":
+                        if isinstance(value, str) and not value.isdigit():
+                            _check(camera.MV_CC_SetEnumValueByString(candidate, value), f"设置参数{name}")
+                        else:
+                            _check(camera.MV_CC_SetEnumValue(candidate, int(value)), f"设置参数{name}")
+                    else:
+                        _check(camera.MV_CC_SetStringValue(candidate, str(value)), f"设置参数{name}")
+                    break
+                except CameraMcpError:
+                    if index == len(candidates) - 1:
+                        raise
             return self.get_parameter(name)
 
     def get_node(self, name: str) -> ParameterValue:
@@ -483,15 +504,21 @@ class MvsCameraBackend:
             serial = _c_array_to_str(usb.chSerialNumber)
             user_name = _c_array_to_str(usb.chUserDefinedName)
             manufacturer = _c_array_to_str(usb.chManufacturerName)
-        elif int(info.nTLayerType) == MV_GENTL_XOF_DEVICE:
-            xof = info.SpecialInfo.stXoFInfo
-            model_name = _c_array_to_str(xof.chModelName)
-            serial = _c_array_to_str(xof.chSerialNumber)
-            user_name = _c_array_to_str(xof.chUserDefinedName)
-            manufacturer = _c_array_to_str(xof.chManufacturerInfo) or _c_array_to_str(xof.chVendorName)
-            interface_id = _c_array_to_str(xof.chInterfaceID)
-            device_id = _c_array_to_str(xof.chDeviceID)
-            device_version = _c_array_to_str(xof.chDeviceVersion)
+        elif int(info.nTLayerType) in {MV_GENTL_CXP_DEVICE, MV_GENTL_XOF_DEVICE}:
+            frame_grabber_device = (
+                info.SpecialInfo.stCXPInfo
+                if int(info.nTLayerType) == MV_GENTL_CXP_DEVICE
+                else info.SpecialInfo.stXoFInfo
+            )
+            model_name = _c_array_to_str(frame_grabber_device.chModelName)
+            serial = _c_array_to_str(frame_grabber_device.chSerialNumber)
+            user_name = _c_array_to_str(frame_grabber_device.chUserDefinedName)
+            manufacturer = _c_array_to_str(frame_grabber_device.chManufacturerInfo) or _c_array_to_str(
+                frame_grabber_device.chVendorName
+            )
+            interface_id = _c_array_to_str(frame_grabber_device.chInterfaceID)
+            device_id = _c_array_to_str(frame_grabber_device.chDeviceID)
+            device_version = _c_array_to_str(frame_grabber_device.chDeviceVersion)
 
         accessible = bool(MvCamera.MV_CC_IsDeviceAccessible(info, MV_ACCESS_Exclusive))
         return CameraDevice(
@@ -576,6 +603,8 @@ def _transport_name(layer_type: int) -> str:
         return "GenTL-GigE"
     if layer_type == MV_USB_DEVICE:
         return "USB3"
+    if layer_type == MV_GENTL_CXP_DEVICE:
+        return "CXP"
     if layer_type == MV_GENTL_XOF_DEVICE:
         return "XoF"
     return f"Unknown({layer_type})"
@@ -583,12 +612,16 @@ def _transport_name(layer_type: int) -> str:
 
 def _interface_mask(interface_type: str) -> int:
     normalized = interface_type.lower()
+    if normalized in {"cxp", "coaxpress"}:
+        return MV_CXP_INTERFACE
     if normalized in {"xof", "xoflink"}:
         return MV_XOF_INTERFACE
     raise CameraMcpError(f"暂不支持采集卡类型：{interface_type}")
 
 
 def _frame_grabber_type_name(interface_type: int) -> str:
+    if interface_type == MV_CXP_INTERFACE:
+        return "CXP"
     if interface_type == MV_XOF_INTERFACE:
         return "XoF"
     return f"Unknown({interface_type})"
@@ -631,3 +664,9 @@ def _parameter_type(name: str) -> str:
     if name not in mapping:
         raise CameraMcpError(f"暂不支持参数：{name}")
     return mapping[name]
+
+
+def _parameter_node_candidates(name: str) -> list[str]:
+    if name == "ExposureTime":
+        return ["ExposureTime", "ExposureTimeAbs", "ExposureTimeArea"]
+    return [name]

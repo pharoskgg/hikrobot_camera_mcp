@@ -4,8 +4,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .backends import MvsCameraBackend
-from .backends.mvs_camera import DEFAULT_DEVICE_LAYER_MASK, XOF_DEVICE_LAYER_MASK
 from .backends.base import CameraBackend
+from .backends.mvs_camera import (
+    CXP_DEVICE_LAYER_MASK,
+    DEFAULT_DEVICE_LAYER_MASK,
+    XOF_DEVICE_LAYER_MASK,
+)
 from .models import CameraSessionInfo
 
 
@@ -75,6 +79,12 @@ class CameraSessionRegistry:
             return MvsCameraBackend(
                 capture_dir=self.capture_dir,
                 device_layer_mask=XOF_DEVICE_LAYER_MASK,
+                register_atexit=register_atexit,
+            )
+        if backend == "cxp":
+            return MvsCameraBackend(
+                capture_dir=self.capture_dir,
+                device_layer_mask=CXP_DEVICE_LAYER_MASK,
                 register_atexit=register_atexit,
             )
         raise ValueError(f"暂不支持后端：{backend}")

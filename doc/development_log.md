@@ -1,5 +1,22 @@
 # 开发日志
 
+## 2026-07-09：CXP 相机接入
+
+### 实现范围
+
+- 新增 `cxp` 后端，使用 `MV_GENTL_CXP_DEVICE` 单独枚举 CXP 相机。
+- 支持通过 `MV_CXP_INTERFACE` 枚举 CXP 采集卡。
+- 解析 `stCXPInfo`，返回型号、序列号、厂商、采集卡 ID、设备 ID 和设备版本。
+- `ExposureTime` 对不实现标准微秒节点的线阵相机自动回退到 `ExposureTimeAbs` 或 `ExposureTimeArea`。
+- MCP 工具支持 `list_cameras(backend="cxp")`、`list_frame_grabbers(interface_type="cxp")` 和 `open_camera(backend="cxp", session_id="cxp")`。
+- 新增 `scripts/cxp_hardware_smoke.py`，覆盖采集卡枚举、相机枚举、打开、开始采集、单帧保存、参数读取、停止采集和关闭。
+
+### 真机验证
+
+- 采集卡：`MV-GY1004`，序列号 `DB0135246`。
+- 相机：`MV-CL08T5-500Y4M`，序列号 `202606235`。
+- 已验证独占打开、开始采集、保存 8192×2048 Mono8 JPEG、读写常用参数、停止采集和关闭。
+
 ## 2026-06-18：XoF 采集卡相机接入 v1
 
 ### 目标
