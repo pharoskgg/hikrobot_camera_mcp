@@ -74,7 +74,21 @@ conda run -n ai python scripts\cxp_hardware_smoke.py
 - `describe_feature(name)`：读取节点类型、访问模式和读写能力。
 - `export_genicam_xml()`：导出相机内部 GenICam XML 到 `diagnostics/genicam/`。
 - `list_genicam_features()`：解析 GenICam XML 并列出能力节点。
-- `list_jobs()`：查看长任务登记表，后续升级和抓包诊断会复用该通道。
+- `start_firmware_upgrade(firmware_path, confirm=true)`：异步升级已打开相机的固件，调用前必须停止采集。
+- `get_job(job_id)`：查询单个长任务的状态、进度和结果。
+- `list_jobs()`：查看固件升级等长任务的状态、进度和结果。
+
+## 固件升级
+
+固件升级通过 MVS SDK 的 `MV_CC_LocalUpgrade` 执行，并在后台线程中持续查询升级进度，不会阻塞 MCP 主调用。建议按以下顺序调用：
+
+1. 使用 `open_camera(...)` 打开目标相机，并核对返回的型号和序列号。
+2. 如果相机正在采集，调用 `stop_grabbing(...)`。
+3. 调用 `start_firmware_upgrade(firmware_path="C:\\firmware\\camera.bin", confirm=true)`，保存返回的 `job_id`。
+4. 使用 `get_job(job_id)` 查询进度，直到状态变为 `succeeded` 或 `failed`。
+5. 升级成功后等待相机重启，再调用 `list_cameras()` 核对版本并重新打开相机。
+
+固件必须与相机型号和硬件版本完全匹配。升级期间不得断电、拔线或退出 MVS 驱动环境。厂商 Python 接口仅接受 ASCII 文件路径，因此固件路径不能包含中文。`timeout_seconds` 只限制固件发送完成后的进度等待阶段，无法安全中断正在执行的 SDK 固件传输。
 
 ## 架构分层
 
@@ -82,7 +96,7 @@ conda run -n ai python scripts\cxp_hardware_smoke.py
 - `sessions.py`：相机会话管理。MCP 和未来 UI 都通过 `session_id` 访问相机。
 - `service.py`：应用服务层，集中编排采图、节点读写、XML 导出和长任务登记。
 - `features.py`：GenICam XML 解析层，用于分析相机能力节点。
-- `jobs.py`：长任务登记层，用于升级、抓包、诊断分析等耗时任务。
+- `jobs.py`：线程安全的长任务登记层，用于升级、抓包、诊断分析等耗时任务。
 - `server.py`：MCP 适配层，只负责注册工具和转换响应。
 
 ## 注意事项

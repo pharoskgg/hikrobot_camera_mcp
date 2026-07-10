@@ -4,10 +4,11 @@ import atexit
 import ctypes
 import sys
 import threading
+import time
 from ctypes import byref, c_bool, c_ubyte, memset
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ..models import CameraDevice, CameraStatus, CaptureResult, FrameGrabberInfo, GenICamFeature, ParameterValue
 
@@ -398,6 +399,112 @@ class MvsCameraBackend:
                 writable=access_mode.value in {AM_WO, AM_RW},
             )
 
+    def upgrade_firmware(
+        self,
+        firmware_path: str,
+        progress_callback: Callable[[int], None] | None = None,
+        timeout_seconds: int = 1800,
+    ) -> dict[str, Any]:
+        path = Path(firmware_path).expanduser().resolve()
+        if not path.is_file():
+            raise CameraMcpError(f"固件文件不存在：{path}")
+        if path.stat().st_size <= 0:
+            raise CameraMcpError(f"固件文件为空：{path}")
+        if timeout_seconds <= 0:
+            raise CameraMcpError("timeout_seconds 必须大于 0")
+        try:
+            str(path).encode("ascii")
+        except UnicodeEncodeError as exc:
+            raise CameraMcpError("MVS Python 接口仅支持 ASCII 固件路径，请将固件复制到不含中文的路径") from exc
+
+        with self._lock:
+            camera = self._require_camera()
+            if self._grabbing:
+                raise CameraMcpError("升级前必须停止采集")
+
+            device = self._current_device
+            if progress_callback is not None:
+                progress_callback(0)
+
+            send_done = threading.Event()
+            send_result: dict[str, Any] = {}
+
+            def send_firmware() -> None:
+                try:
+                    send_result["return_code"] = camera.MV_CC_LocalUpgrade(str(path))
+                except Exception as exc:
+                    send_result["exception"] = exc
+                finally:
+                    send_done.set()
+
+            sender = threading.Thread(
+                target=send_firmware,
+                name="mvs-firmware-sender",
+                daemon=True,
+            )
+            sender.start()
+
+            last_progress = -1
+            while not send_done.wait(0.5):
+                process = ctypes.c_uint(0)
+                try:
+                    ret = camera.MV_CC_GetUpgradeProcess(process)
+                except Exception:
+                    # 固件仍在发送时不能因临时查询异常提前释放设备句柄。
+                    continue
+                if ret == MV_OK:
+                    last_progress = self._report_upgrade_progress(
+                        int(process.value),
+                        last_progress,
+                        progress_callback,
+                    )
+
+            sender.join()
+            if "exception" in send_result:
+                raise send_result["exception"]
+            _check(send_result["return_code"], "发送固件升级文件")
+
+            deadline = time.monotonic() + timeout_seconds
+            while True:
+                process = ctypes.c_uint(0)
+                _check(camera.MV_CC_GetUpgradeProcess(process), "查询固件升级进度")
+                progress = max(0, min(100, int(process.value)))
+                last_progress = self._report_upgrade_progress(
+                    progress,
+                    last_progress,
+                    progress_callback,
+                )
+                if progress >= 100:
+                    break
+                if time.monotonic() >= deadline:
+                    raise CameraMcpError(f"等待固件升级完成超时，最后进度为 {progress}%")
+                time.sleep(0.5)
+
+            return {
+                "firmware_path": str(path),
+                "firmware_size": path.stat().st_size,
+                "progress": 100,
+                "model_name": device.model_name if device else "",
+                "serial_number": device.serial_number if device else "",
+                "previous_version": device.device_version if device else None,
+                "completed_at": datetime.now().isoformat(timespec="seconds"),
+            }
+
+    @staticmethod
+    def _report_upgrade_progress(
+        progress: int,
+        last_progress: int,
+        progress_callback: Callable[[int], None] | None,
+    ) -> int:
+        normalized = max(0, min(100, int(progress)))
+        if normalized != last_progress and progress_callback is not None:
+            try:
+                progress_callback(normalized)
+            except Exception:
+                # 进度展示失败不能中断不可安全取消的固件写入。
+                pass
+        return normalized
+
     def _require_camera(self) -> MvCamera:
         if not self._opened or self._camera is None:
             raise CameraMcpError("相机尚未打开")
@@ -496,6 +603,7 @@ class MvsCameraBackend:
             serial = _c_array_to_str(gige.chSerialNumber)
             user_name = _c_array_to_str(gige.chUserDefinedName)
             manufacturer = _c_array_to_str(gige.chManufacturerName)
+            device_version = _c_array_to_str(gige.chDeviceVersion)
             ip = _int_to_ip(gige.nCurrentIp)
             host_ip = _int_to_ip(gige.nNetExport)
         elif int(info.nTLayerType) == MV_USB_DEVICE:
@@ -504,6 +612,7 @@ class MvsCameraBackend:
             serial = _c_array_to_str(usb.chSerialNumber)
             user_name = _c_array_to_str(usb.chUserDefinedName)
             manufacturer = _c_array_to_str(usb.chManufacturerName)
+            device_version = _c_array_to_str(usb.chDeviceVersion)
         elif int(info.nTLayerType) in {MV_GENTL_CXP_DEVICE, MV_GENTL_XOF_DEVICE}:
             frame_grabber_device = (
                 info.SpecialInfo.stCXPInfo

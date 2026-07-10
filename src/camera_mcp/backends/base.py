@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Any, Callable, Protocol
 
 from ..models import CameraDevice, CameraStatus, CaptureResult, FrameGrabberInfo, GenICamFeature, ParameterValue
 
@@ -37,3 +37,10 @@ class CameraBackend(Protocol):
     def get_genicam_xml(self, max_bytes: int = 16 * 1024 * 1024) -> str: ...
 
     def describe_feature(self, name: str) -> GenICamFeature: ...
+
+    def upgrade_firmware(
+        self,
+        firmware_path: str,
+        progress_callback: Callable[[int], None] | None = None,
+        timeout_seconds: int = 1800,
+    ) -> dict[str, Any]: ...

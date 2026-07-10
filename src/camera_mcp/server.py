@@ -120,8 +120,32 @@ def list_genicam_features(session_id: str = "default", max_bytes: int = 16777216
 
 
 @mcp.tool()
+def start_firmware_upgrade(
+    firmware_path: str,
+    confirm: bool,
+    session_id: str = "default",
+    timeout_seconds: int = 1800,
+) -> dict[str, Any]:
+    """异步升级当前相机固件；调用前必须停止采集，并以 confirm=true 明确确认风险。"""
+    return dump_model(
+        service.start_firmware_upgrade(
+            firmware_path=firmware_path,
+            confirm=confirm,
+            session_id=session_id,
+            timeout_seconds=timeout_seconds,
+        )
+    )
+
+
+@mcp.tool()
+def get_job(job_id: str) -> dict[str, Any]:
+    """按任务 ID 查询固件升级等长任务的状态和进度。"""
+    return dump_model(service.get_job(job_id))
+
+
+@mcp.tool()
 def list_jobs() -> list[dict[str, Any]]:
-    """列出长任务登记表，后续升级和抓包诊断任务会使用该通道。"""
+    """列出固件升级等长任务的状态和进度。"""
     return dump_model(service.list_jobs())
 
 

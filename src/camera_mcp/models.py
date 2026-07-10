@@ -94,5 +94,9 @@ class JobInfo(BaseModel):
     job_id: str
     type: str
     status: Literal["pending", "running", "succeeded", "failed"]
+    progress: int = 0
     message: str = ""
     result: dict[str, Any] | None = None
+    created_at: str
+    started_at: str | None = None
+    finished_at: str | None = None

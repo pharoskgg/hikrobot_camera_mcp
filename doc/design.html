@@ -241,7 +241,7 @@
     <section>
       <h2>1. 项目目标与当前能力</h2>
       <p>本项目把海康 MVS 工业相机能力封装为本机 MCP 服务，使大模型或 Agent 能通过标准 MCP 工具完成相机枚举、打开、采图、保存图片、参数读写、GenICam XML 导出和能力分析。</p>
-      <p>当前实现已经从最初的单 manager 结构重构为可扩展分层：MCP Adapter 只负责协议适配，Application Service 承载业务编排，Session Registry 隔离相机会话，Backend 适配具体 SDK，GenICam Analyzer 分析相机能力，Job Registry 为升级、抓包和诊断长任务预留统一入口。</p>
+      <p>当前实现已经从最初的单 manager 结构重构为可扩展分层：MCP Adapter 只负责协议适配，Application Service 承载业务编排，Session Registry 隔离相机会话，Backend 适配具体 SDK，GenICam Analyzer 分析相机能力，Job Registry 负责固件升级等长任务的线程安全登记和进度管理。</p>
 
       <div class="summary-grid">
         <div class="summary-item">
@@ -257,8 +257,8 @@
           可导出相机内部 XML 到 <code>diagnostics/genicam/</code>，并解析能力节点清单。
         </div>
         <div class="summary-item">
-          <strong>已实现：CXP、XoF v1，预留：UI、MVFG、诊断、升级</strong>
-          CXP 与 XoF 采集卡相机复用 MvCameraControl 的 GenTL 能力；独立 MVFGControl、UI、Wireshark/tshark 抓包、固件升级仍为后续方向。
+          <strong>已实现：CXP、XoF v1、固件升级，预留：UI、MVFG、诊断</strong>
+          CXP 与 XoF 采集卡相机复用 MvCameraControl 的 GenTL 能力；固件升级通过异步任务接入，独立 MVFGControl、UI、Wireshark/tshark 抓包仍为后续方向。
         </div>
       </div>
     </section>
@@ -338,7 +338,7 @@
           <text x="873" y="411" class="svg-title">Job Registry</text>
           <text x="873" y="438" class="svg-text">jobs.py</text>
           <text x="873" y="461" class="svg-small">长任务登记模型</text>
-          <text x="873" y="482" class="svg-small">升级 / 抓包 / 诊断预留</text>
+          <text x="873" y="482" class="svg-small">升级已接入 / 抓包与诊断预留</text>
 
           <text x="1120" y="50" class="group-label">SDK 后端层</text>
           <rect x="1100" y="70" width="215" height="120" class="box backend"></rect>
@@ -449,7 +449,7 @@
         <span><i class="dot slate"></i> 本地文件输出和兼容层</span>
       </div>
 
-      <div class="callout">虚线框和虚线箭头表示预留扩展边界。当前 CXP 与 XoF v1 通过 MvCameraControl 接入；独立 MVFGControl、UI、抓包和升级功能仍未完成。</div>
+      <div class="callout">虚线框和虚线箭头表示预留扩展边界。当前 CXP、XoF v1 和固件升级已通过 MvCameraControl 接入；独立 MVFGControl、UI 和抓包功能仍未完成。</div>
     </section>
 
     <section>
@@ -503,8 +503,8 @@
           <tr>
             <td>长任务登记</td>
             <td><code>jobs.py</code></td>
-            <td>提供 <code>JobInfo</code> 和任务登记表，目前是基础骨架。</td>
-            <td>升级、Wireshark/tshark 抓包、诊断分析等耗时任务都应走这个通道。</td>
+            <td>提供线程安全的 <code>JobInfo</code> 任务登记、进度更新和终态管理。</td>
+            <td>固件升级已接入；Wireshark/tshark 抓包、诊断分析等耗时任务后续复用该通道。</td>
           </tr>
           <tr>
             <td>数据模型</td>
@@ -639,7 +639,7 @@
   -> GenICamXmlAnalyzer.list_features(xml)
   <- GenICamXmlExport(path, bytes, feature_count, saved_at)</pre>
 
-      <h3>4.3 未来诊断与升级任务链路</h3>
+      <h3>4.3 长任务链路</h3>
       <div class="diagram-wrap">
         <svg width="1180" height="190" viewBox="0 0 1180 190" role="img" aria-label="未来诊断升级任务链">
           <defs>
@@ -683,7 +683,7 @@
           <path d="M905 94 L955 94" class="job-arrow"></path>
         </svg>
       </div>
-      <div class="callout">这条链路当前只完成 <code>JobRegistry</code> 骨架。升级、抓包和诊断分析应作为后续任务实现，不应阻塞 MCP stdio 主调用。</div>
+      <div class="callout">固件升级已通过后台线程和 <code>JobRegistry</code> 实现，不阻塞 MCP stdio 主调用；抓包和诊断分析仍为后续任务。</div>
     </section>
 
     <section>
@@ -715,7 +715,9 @@
           <tr><td><code>describe_feature</code></td><td><code>service.describe_feature</code></td><td class="status-done">已实现</td><td>查询节点类型、访问模式、读写能力。</td></tr>
           <tr><td><code>export_genicam_xml</code></td><td><code>service.export_genicam_xml</code></td><td class="status-done">已实现</td><td>导出相机 XML 到 <code>diagnostics/genicam/</code>。</td></tr>
           <tr><td><code>list_genicam_features</code></td><td><code>service.list_genicam_features</code></td><td class="status-done">已实现</td><td>解析 XML 并列出能力节点。</td></tr>
-          <tr><td><code>list_jobs</code></td><td><code>service.list_jobs</code></td><td class="status-done">已实现骨架</td><td>当前仅列出登记任务；升级和抓包任务尚未接入。</td></tr>
+          <tr><td><code>start_firmware_upgrade</code></td><td><code>service.start_firmware_upgrade</code></td><td class="status-done">已实现</td><td>校验风险确认、文件和会话状态后启动异步升级。</td></tr>
+          <tr><td><code>get_job</code></td><td><code>service.get_job</code></td><td class="status-done">已实现</td><td>按任务 ID 查询状态、进度和结果。</td></tr>
+          <tr><td><code>list_jobs</code></td><td><code>service.list_jobs</code></td><td class="status-done">已实现</td><td>列出固件升级等长任务。</td></tr>
         </tbody>
       </table>
     </section>
@@ -768,7 +770,7 @@
           </tr>
           <tr>
             <td><code>JobInfo</code></td>
-            <td><code>job_id</code>、<code>type</code>、<code>status</code>、<code>message</code>、<code>result</code></td>
+            <td><code>job_id</code>、<code>type</code>、<code>status</code>、<code>progress</code>、起止时间、<code>message</code>、<code>result</code></td>
             <td>升级、抓包和诊断等长任务状态。</td>
           </tr>
         </tbody>
@@ -803,7 +805,7 @@
             <td>固件升级</td>
             <td><code>jobs.py</code> + backend upgrade API</td>
             <td>使用 MVS <code>MV_CC_LocalUpgrade</code> 和进度查询接口；升级必须作为长任务，避免阻塞 MCP stdio。</td>
-            <td class="status-planned">预留</td>
+            <td class="status-done">已实现</td>
           </tr>
           <tr>
             <td>更多节点读写</td>
@@ -838,7 +840,7 @@
         <li>GenICam XML 导出和能力节点解析已验证，XML 输出到 <code>diagnostics/genicam/</code>。</li>
         <li>CXP 采集卡 <code>MV-GY1004</code> 和相机 <code>MV-CL08T5-500Y4M</code> 已完成真机枚举、打开、采流、8192×2048 单帧保存、参数读写和关闭验证。</li>
       </ul>
-      <div class="callout">运行约束：当前默认使用 <code>stdio</code> 作为 MCP 传输；CXP 与 XoF v1 复用 MvCameraControl 接入，建议分别使用独立 <code>session_id="cxp"</code> 和 <code>session_id="xof"</code>；真实多相机并发、UI、独立 MVFGControl、抓包和升级还没有完成实现与压力验证。</div>
+      <div class="callout">运行约束：当前默认使用 <code>stdio</code> 作为 MCP 传输；CXP 与 XoF v1 复用 MvCameraControl 接入，建议分别使用独立 <code>session_id="cxp"</code> 和 <code>session_id="xof"</code>；固件升级已实现但尚未进行真机破坏性验证，真实多相机并发、UI、独立 MVFGControl 和抓包还没有完成实现与压力验证。</div>
     </section>
 
     <section>
