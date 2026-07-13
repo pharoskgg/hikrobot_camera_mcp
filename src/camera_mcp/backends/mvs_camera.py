@@ -10,7 +10,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from ..models import CameraDevice, CameraStatus, CaptureResult, FrameGrabberInfo, GenICamFeature, ParameterValue
+from ..models import (
+    CameraDevice,
+    CameraStatus,
+    CaptureResult,
+    FrameGrabberInfo,
+    GenICamFeature,
+    MemoryReadResult,
+    MemoryWriteResult,
+    ParameterValue,
+)
 
 VENDOR_DIR = Path(__file__).resolve().parents[1] / "vendor" / "MvImport"
 if str(VENDOR_DIR) not in sys.path:
@@ -62,6 +71,8 @@ TEST_CAMERA_SERIAL = "DA6216078"
 DEFAULT_DEVICE_LAYER_MASK = MV_GIGE_DEVICE | MV_USB_DEVICE | MV_GENTL_GIGE_DEVICE
 CXP_DEVICE_LAYER_MASK = MV_GENTL_CXP_DEVICE
 XOF_DEVICE_LAYER_MASK = MV_GENTL_XOF_DEVICE
+MAX_MEMORY_TRANSFER_BYTES = 1024 * 1024
+MAX_MEMORY_ADDRESS = (1 << 63) - 1
 
 _SDK_LOCK = threading.RLock()
 _SDK_REF_COUNT = 0
@@ -372,6 +383,38 @@ class MvsCameraBackend:
             camera = self._require_camera()
             _check(camera.MV_CC_SetCommandValue(name), f"执行命令节点{name}")
             return {"name": name, "message": "命令已发送"}
+
+    def read_memory(self, address: int, length: int) -> MemoryReadResult:
+        with self._lock:
+            camera = self._require_camera()
+            _validate_memory_range(address, length)
+            buffer = (ctypes.c_ubyte * length)()
+            _check(camera.MV_CC_ReadMemory(buffer, address, length), f"读取内存地址0x{address:X}")
+            return MemoryReadResult(
+                address=address,
+                length=length,
+                data_hex=bytes(buffer).hex(),
+            )
+
+    def write_memory(self, address: int, data_hex: str) -> MemoryWriteResult:
+        with self._lock:
+            camera = self._require_camera()
+            raw = _parse_hex_data(data_hex)
+            _validate_memory_range(address, len(raw))
+            buffer = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+            _check(camera.MV_CC_WriteMemory(buffer, address, len(raw)), f"写入内存地址0x{address:X}")
+            cache_invalidation_error = None
+            try:
+                _check(camera.MV_CC_InvalidateNodes(), "清除GenICam节点缓存")
+            except CameraMcpError as exc:
+                # 原始写入已经成功，不能因缓存清理失败而让调用方误判并重复写入。
+                cache_invalidation_error = str(exc)
+            return MemoryWriteResult(
+                address=address,
+                length=len(raw),
+                cache_invalidated=cache_invalidation_error is None,
+                cache_invalidation_error=cache_invalidation_error,
+            )
 
     def get_genicam_xml(self, max_bytes: int = 16 * 1024 * 1024) -> str:
         with self._lock:
@@ -779,3 +822,30 @@ def _parameter_node_candidates(name: str) -> list[str]:
     if name == "ExposureTime":
         return ["ExposureTime", "ExposureTimeAbs", "ExposureTimeArea"]
     return [name]
+
+
+def _validate_memory_range(address: int, length: int) -> None:
+    if isinstance(address, bool) or not isinstance(address, int):
+        raise CameraMcpError("address 必须是整数")
+    if address < 0 or address > MAX_MEMORY_ADDRESS:
+        raise CameraMcpError(f"address 必须在 0 到 0x{MAX_MEMORY_ADDRESS:X} 之间")
+    if isinstance(length, bool) or not isinstance(length, int):
+        raise CameraMcpError("length 必须是整数")
+    if length <= 0:
+        raise CameraMcpError("length 必须大于 0")
+    if length > MAX_MEMORY_TRANSFER_BYTES:
+        raise CameraMcpError(f"单次内存传输不能超过 {MAX_MEMORY_TRANSFER_BYTES} 字节")
+    if address + length - 1 > MAX_MEMORY_ADDRESS:
+        raise CameraMcpError("内存地址范围超出 SDK 支持的有符号 64 位地址空间")
+
+
+def _parse_hex_data(data_hex: str) -> bytes:
+    if not isinstance(data_hex, str):
+        raise CameraMcpError("data_hex 必须是十六进制字符串")
+    try:
+        raw = bytes.fromhex(data_hex)
+    except ValueError as exc:
+        raise CameraMcpError("data_hex 必须包含偶数个十六进制字符，可使用空格分隔字节") from exc
+    if not raw:
+        raise CameraMcpError("data_hex 不能为空")
+    return raw

@@ -16,6 +16,8 @@ from .models import (
     GenICamFeature,
     GenICamXmlExport,
     JobInfo,
+    MemoryReadResult,
+    MemoryWriteResult,
     ParameterValue,
 )
 from .sessions import CameraSessionRegistry
@@ -115,6 +117,14 @@ class CameraApplicationService:
     def execute_command(self, name: str, session_id: str = "default") -> dict[str, str]:
         self._ensure_no_active_upgrade(session_id)
         return self.sessions.get(session_id).backend.execute_command(name)
+
+    def read_memory(self, address: int, length: int, session_id: str = "default") -> MemoryReadResult:
+        self._ensure_no_active_upgrade(session_id)
+        return self.sessions.get(session_id).backend.read_memory(address, length)
+
+    def write_memory(self, address: int, data_hex: str, session_id: str = "default") -> MemoryWriteResult:
+        self._ensure_no_active_upgrade(session_id)
+        return self.sessions.get(session_id).backend.write_memory(address, data_hex)
 
     def describe_feature(self, name: str, session_id: str = "default") -> GenICamFeature:
         self._ensure_no_active_upgrade(session_id)

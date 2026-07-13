@@ -90,6 +90,19 @@ class GenICamXmlExport(BaseModel):
     saved_at: str
 
 
+class MemoryReadResult(BaseModel):
+    address: int
+    length: int
+    data_hex: str
+
+
+class MemoryWriteResult(BaseModel):
+    address: int
+    length: int
+    cache_invalidated: bool
+    cache_invalidation_error: str | None = None
+
+
 class JobInfo(BaseModel):
     job_id: str
     type: str

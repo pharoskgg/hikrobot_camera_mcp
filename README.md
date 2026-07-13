@@ -71,6 +71,8 @@ conda run -n ai python scripts\cxp_hardware_smoke.py
 - `list_camera_sessions()`：查看当前服务内维护的相机会话。
 - `get_node(name)` / `set_node(name, value)`：基于 GenICam 节点类型动态读写节点。
 - `execute_command_node(name)`：执行 Command 类型节点。
+- `read_memory(address, length)`：按原始地址读取设备内存，返回 `data_hex` 十六进制字节串，单次最多 1 MiB。
+- `write_memory(address, data_hex)`：将十六进制字节串写入原始地址，成功后尝试清除 GenICam 节点缓存，单次最多 1 MiB。
 - `describe_feature(name)`：读取节点类型、访问模式和读写能力。
 - `export_genicam_xml()`：导出相机内部 GenICam XML 到 `diagnostics/genicam/`。
 - `list_genicam_features()`：解析 GenICam XML 并列出能力节点。
@@ -102,6 +104,7 @@ conda run -n ai python scripts\cxp_hardware_smoke.py
 ## 注意事项
 
 - MCP 响应只返回图片路径和元数据，不返回 base64 大图。
+- 原始内存读写会绕过 GenICam 节点的类型、范围和访问模式检查；地址应从设备 XML 的寄存器地址定义获取，并按设备传输协议要求处理字节序。
 - 当前默认使用 `default` 会话；多会话边界已建立，但还没有做多相机并发压力测试。
 - 当前 CXP 和 XoF v1 通过 `MvCameraControl` 的 GenTL 设备类型接入，不包含采集卡高级缓存、驱动日志或独立 `MVFGControl` 绑定。
 - 若同时使用普通 MVS、CXP 和 XoF 相机，建议分别使用 `session_id="default"`、`session_id="cxp"` 和 `session_id="xof"`。

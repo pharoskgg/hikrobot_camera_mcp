@@ -2,7 +2,16 @@ from __future__ import annotations
 
 from typing import Any, Callable, Protocol
 
-from ..models import CameraDevice, CameraStatus, CaptureResult, FrameGrabberInfo, GenICamFeature, ParameterValue
+from ..models import (
+    CameraDevice,
+    CameraStatus,
+    CaptureResult,
+    FrameGrabberInfo,
+    GenICamFeature,
+    MemoryReadResult,
+    MemoryWriteResult,
+    ParameterValue,
+)
 
 
 class CameraBackend(Protocol):
@@ -33,6 +42,10 @@ class CameraBackend(Protocol):
     def set_node(self, name: str, value: int | float | bool | str) -> ParameterValue: ...
 
     def execute_command(self, name: str) -> dict[str, str]: ...
+
+    def read_memory(self, address: int, length: int) -> MemoryReadResult: ...
+
+    def write_memory(self, address: int, data_hex: str) -> MemoryWriteResult: ...
 
     def get_genicam_xml(self, max_bytes: int = 16 * 1024 * 1024) -> str: ...
 

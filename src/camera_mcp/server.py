@@ -102,6 +102,18 @@ def execute_command_node(name: str, session_id: str = "default") -> dict[str, st
 
 
 @mcp.tool()
+def read_memory(address: int, length: int, session_id: str = "default") -> dict[str, Any]:
+    """按原始地址读取设备内存，返回小写十六进制数据；单次最多读取 1 MiB。"""
+    return dump_model(service.read_memory(address=address, length=length, session_id=session_id))
+
+
+@mcp.tool()
+def write_memory(address: int, data_hex: str, session_id: str = "default") -> dict[str, Any]:
+    """将十六进制字节串写入设备原始地址；写入后尝试清除 GenICam 节点缓存，单次最多写入 1 MiB。"""
+    return dump_model(service.write_memory(address=address, data_hex=data_hex, session_id=session_id))
+
+
+@mcp.tool()
 def describe_feature(name: str, session_id: str = "default") -> dict[str, Any]:
     """查询 GenICam 节点类型、访问权限和读写能力。"""
     return dump_model(service.describe_feature(name, session_id=session_id))
