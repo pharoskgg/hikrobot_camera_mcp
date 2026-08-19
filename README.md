@@ -1,6 +1,8 @@
-# 海康工业相机 MCP
+# 海康 GenICam 设备 MCP
 
-这是一个基于海康 MVS SDK 的 Python MCP 服务，面向本机工业相机控制。当前版本使用 `MvCameraControl`，覆盖枚举、打开、关闭、采集、保存图片、常用参数读写，并已经拆分出后端、会话、服务、GenICam 特性和长任务登记层。CXP 与第一版 XoF 采集卡相机接入复用 `MvCameraControl` 的 GenTL 能力；独立 `MVFGControl` 后端仍作为后续高级采集卡能力方向。
+这是一个基于海康 MVS SDK 的通用 GenICam 设备服务。相机、IO 板、采集卡、光源控制器和虚拟设备统一建模为 `DeviceInfo`，通过 `device_kind` 表达业务类型，通过 `handle_type` 区分 MVS 的端设备句柄和接口句柄。节点、命令、内存、XML、固件升级属于所有设备的通用能力；取流、采图和常用成像参数属于具备图像采集能力的设备扩展。
+
+当前 Python 包名 `camera_mcp` 以及 `Camera*` API 为兼容历史调用暂时保留；新代码应从 `camera_mcp.genicam` 导入 `Device*`、`GenICam*` 类型，并使用 `list_devices` 和 `open_device`。
 
 ## 运行环境
 
@@ -14,6 +16,9 @@
   - 采集卡：`MV-GY1004`
   - 相机：`MV-CL08T5-500Y4M`
   - 相机序列号：`202606235`
+- XoF 测试设备：
+  - 采集卡：`MV-GS1104F`，序列号 `DA9603602`
+  - 相机：`MV-CL16K5-110F2M`，序列号 `202607022`
 
 首次安装：
 
@@ -39,12 +44,18 @@ CXP 相机真机冒烟测试：
 conda run -n ai python scripts\cxp_hardware_smoke.py
 ```
 
+XoF 采集卡与相机真机冒烟测试：
+
+```powershell
+conda run -n ai python scripts\fg_hardware_smoke.py
+```
+
 ## MCP 客户端配置示例
 
 ```json
 {
   "mcpServers": {
-    "hikrobot-camera": {
+    "hikrobot-genicam": {
       "command": "conda",
       "args": ["run", "-n", "ai", "python", "-m", "camera_mcp.server"],
       "cwd": "e:\\myworkstation\\05ai\\02camera_mcp"
@@ -55,49 +66,71 @@ conda run -n ai python scripts\cxp_hardware_smoke.py
 
 ## 工具列表
 
-- `list_cameras()`：枚举在线相机。
-- `list_cameras(backend="cxp")`：枚举 CXP 采集卡下的在线相机。
-- `list_cameras(backend="xof")`：枚举 XoFLink 采集卡下的在线相机。
-- `list_frame_grabbers(interface_type="cxp")`：枚举 CXP 采集卡。
-- `list_frame_grabbers(interface_type="xof")`：枚举 XoFLink 采集卡。
-- `open_camera(index=0, ip=None, serial=None)`：打开相机，未指定时优先匹配测试相机。
-- `open_camera(backend="cxp", session_id="cxp", serial=None)`：打开 CXP 采集卡下的相机，建议使用独立 `cxp` 会话。
-- `open_camera(backend="xof", session_id="xof", serial=None)`：打开 XoFLink 采集卡下的相机，建议使用独立 `xof` 会话。
-- `close_camera()`：关闭相机并释放句柄。
-- `get_camera_status()`：查看 SDK、打开和采集状态。
-- `start_grabbing()` / `stop_grabbing()`：开始或停止采集。
-- `capture_image(format="jpg", timeout_ms=1000)`：采集一帧，保存到 `captures/`，返回图片路径和元数据。
-- `get_parameter(name)` / `set_parameter(name, value)`：读写 `ExposureTime`、`Gain`、`AcquisitionFrameRate`、`Width`、`Height`、`PixelFormat`。
-- `list_camera_sessions()`：查看当前服务内维护的相机会话。
-- `get_node(name)` / `set_node(name, value)`：基于 GenICam 节点类型动态读写节点。
-- `execute_command_node(name)`：执行 Command 类型节点。
-- `read_memory(address, length)`：按原始地址读取设备内存，返回 `data_hex` 十六进制字节串，单次最多 1 MiB。
-- `write_memory(address, data_hex)`：将十六进制字节串写入原始地址，成功后尝试清除 GenICam 节点缓存，单次最多 1 MiB。
-- `describe_feature(name)`：读取节点类型、访问模式和读写能力。
-- `export_genicam_xml()`：导出相机内部 GenICam XML 到 `diagnostics/genicam/`。
-- `list_genicam_features()`：解析 GenICam XML 并列出能力节点。
-- `start_firmware_upgrade(firmware_path, confirm=true)`：异步升级已打开相机的固件，调用前必须停止采集。
-- `get_job(job_id)`：查询单个长任务的状态、进度和结果。
-- `list_jobs()`：查看固件升级等长任务的状态、进度和结果。
+- `list_devices(device_kind="device", backend=None, interface_type=None)`：统一枚举设备。可传 `camera`、`io_board`、`frame_grabber`、`light_controller`、`virtual` 或自定义类型。
+- `open_device(...)`：统一打开设备；支持按索引、IP、序列号或接口 ID 选择目标。
+- `close_device(session_id="default")`：关闭当前会话中的设备并释放 SDK 句柄。
+- `get_device_status(session_id="default")`：查看 SDK 状态、设备类型、当前设备和采集状态。
+- `list_device_sessions()`：查看服务内维护的所有设备会话。
+- `list_attached_devices(device_kind="device", session_id="default")`：枚举接口型设备下挂载的端设备。
+- `get_node(name)` / `set_node(name, value)`：基于节点类型动态读写当前设备的 GenICam 节点。
+- `execute_command_node(name)`：执行当前设备的 Command 类型节点。
+- `read_memory(address, length)` / `write_memory(address, data_hex)`：读写当前设备原始内存，单次最多 1 MiB。
+- `describe_feature(name)`、`export_genicam_xml()`、`list_genicam_features()`：查询和导出当前设备的 GenICam 能力。
+- `start_firmware_upgrade(firmware_path, confirm=true)`：异步升级当前设备固件。
+- `get_job(job_id)` / `list_jobs()`：查询固件升级等长任务。
+
+图像采集扩展工具包括 `start_grabbing`、`stop_grabbing`、`capture_image`、`get_parameter` 和 `set_parameter`，仅适用于 `device_kind=camera`。`list_cameras`、`open_camera`、`list_frame_grabbers`、`open_frame_grabber`、`close_camera` 等旧工具仍可使用，但只作为兼容入口。
 
 ## 固件升级
 
 固件升级通过 MVS SDK 的 `MV_CC_LocalUpgrade` 执行，并在后台线程中持续查询升级进度，不会阻塞 MCP 主调用。建议按以下顺序调用：
 
-1. 使用 `open_camera(...)` 打开目标相机，并核对返回的型号和序列号。
-2. 如果相机正在采集，调用 `stop_grabbing(...)`。
+1. 使用 `open_device(...)` 打开目标设备，并核对返回的设备类型、型号和序列号。
+2. 如果设备正在采集，调用 `stop_grabbing(...)`。
 3. 调用 `start_firmware_upgrade(firmware_path="C:\\firmware\\camera.bin", confirm=true)`，保存返回的 `job_id`。
 4. 使用 `get_job(job_id)` 查询进度，直到状态变为 `succeeded` 或 `failed`。
-5. 升级成功后等待相机重启，再调用 `list_cameras()` 核对版本并重新打开相机。
+5. 升级成功后等待设备重启，再调用 `list_devices()` 核对版本并重新打开设备。
 
-固件必须与相机型号和硬件版本完全匹配。升级期间不得断电、拔线或退出 MVS 驱动环境。厂商 Python 接口仅接受 ASCII 文件路径，因此固件路径不能包含中文。`timeout_seconds` 只限制固件发送完成后的进度等待阶段，无法安全中断正在执行的 SDK 固件传输。
+固件必须与设备型号和硬件版本完全匹配。升级期间不得断电、拔线或退出 MVS 驱动环境。厂商 Python 接口仅接受 ASCII 文件路径，因此固件路径不能包含中文。`timeout_seconds` 只限制固件发送完成后的进度等待阶段，无法安全中断正在执行的 SDK 固件传输。采集卡固件升级尚未在真机上验证，执行前务必确认固件与硬件匹配。
+
+## Agent 使用约定
+
+本 MCP 面向 AI Agent 调用，遵循以下约定可避免被错误结果误导：
+
+- **区分接口实体与端设备**：`list_devices` 返回的 `handle_type="interface"` 是采集卡/光源控制器/虚拟/GigE
+  束，`handle_type="device"` 是相机等端设备。判断当前设备先看 `get_device_status()` 的 `current_device.device_kind`，
+  不要依赖调用时传入的 `device_kind`。
+- **XoF / CameraLink / CXP 采集卡下相机的正确打开方式**：
+
+  ```python
+  # 打开采集卡（接口实体）
+  open_device(backend="xof", device_kind="frame_grabber", interface_type="xof", session_id="fg")
+  # 打开采集卡下的相机（端设备，用相机自身 serial 定位，不要传采集卡的 interface_id）
+  open_device(backend="xof", device_kind="camera", serial="202607022", session_id="xof")
+  ```
+
+  不要传采集卡的 `interface_id` 去开相机（那只定位采集卡）；不要用 `open_camera(backend="mvs")` 开 xof 相机
+  （默认后端是 mvs，与 xof 后端绑定冲突）。见下文「错误用法对照」。
+- **会话语义**：一个会话同一时刻只打开一个设备，绑定首个后端后不允许切换；请求不一致的目标会报错而非静默。
+  不同设备可用不同 `session_id` 并行打开（真机验证：采集卡与其下相机可同时打开、各自采集）。
+- **以状态真实值为准**：接口路径下实际打开的是接口实体（frame_grabber），若误以 `device_kind="camera"`
+  请求会收到明确报错，并提示正确的端设备打开方式。
+
+### 错误用法对照
+
+| 错误做法（会报错或误导） | 正确做法 |
+| --- | --- |
+| `open_camera(backend="mvs", serial=<xof相机>)`（默认 backend 与 xof 会话冲突） | `open_device(backend="xof", device_kind="camera", serial=<xof相机>, session_id="xof")` |
+| `open_device(device_kind="camera", interface_type="xof", interface_id=<采集卡ID>)`（实际打开的是采集卡） | 去掉 `interface_id`，用相机 `serial` 走端设备枚举 |
+| 会话已开 A 设备又请求开 B（会收到冲突报错） | 换新 `session_id` 打开 B，或先 `close_device` 再打开 |
+| 依赖调用时传入的 `device_kind` 判断结果 | 读取 `get_device_status()` 的 `current_device.device_kind`/`handle_type` |
 
 ## 架构分层
 
-- `backends/`：SDK 后端适配层。当前实现 `MvsCameraBackend`，后续可增加 `MvFgBackend` 或其他厂商后端。
-- `sessions.py`：相机会话管理。MCP 和未来 UI 都通过 `session_id` 访问相机。
-- `service.py`：应用服务层，集中编排采图、节点读写、XML 导出和长任务登记。
-- `features.py`：GenICam XML 解析层，用于分析相机能力节点。
+- `backends/`：SDK 后端适配层。当前主实现为 `MvsGenICamBackend`，通用协议为 `GenICamBackend`；图像采集能力单独定义为 `ImageAcquisitionBackend`。
+- `sessions.py`：会话管理。MCP 和未来 UI 都通过 `session_id` 访问设备；一个会话同一时刻只打开一个设备，会话绑定首个后端后不允许切换。
+- `service.py`：通用应用服务 `GenICamApplicationService`，集中编排设备生命周期、节点读写、XML 导出和长任务登记。
+- `features.py`：GenICam XML 解析层，用于分析设备能力节点。
 - `jobs.py`：线程安全的长任务登记层，用于升级、抓包、诊断分析等耗时任务。
 - `server.py`：MCP 适配层，只负责注册工具和转换响应。
 
@@ -105,7 +138,9 @@ conda run -n ai python scripts\cxp_hardware_smoke.py
 
 - MCP 响应只返回图片路径和元数据，不返回 base64 大图。
 - 原始内存读写会绕过 GenICam 节点的类型、范围和访问模式检查；地址应从设备 XML 的寄存器地址定义获取，并按设备传输协议要求处理字节序。
-- 当前默认使用 `default` 会话；多会话边界已建立，但还没有做多相机并发压力测试。
-- 当前 CXP 和 XoF v1 通过 `MvCameraControl` 的 GenTL 设备类型接入，不包含采集卡高级缓存、驱动日志或独立 `MVFGControl` 绑定。
+- 当前默认使用 `default` 会话；多会话边界已建立，但还没有做多设备并发压力测试。
+- 一个会话同一时刻只打开一个设备；不同会话可并行打开不同设备。真机验证（MV-GS1104F XoF 采集卡 + MV-CL16K5 相机）：采集卡会话与相机会话可同时打开、各自采集，互不干扰。
+- 当前 CXP 和 XoF 通过 `MvCameraControl` 的 GenTL 设备类型接入，不包含采集卡高级缓存、驱动日志或独立 `MVFGControl` 绑定。
 - 若同时使用普通 MVS、CXP 和 XoF 相机，建议分别使用 `session_id="default"`、`session_id="cxp"` 和 `session_id="xof"`。
+- CameraLink 采集卡、光源控制卡（lc）和虚拟设备（vir）后端已实现但尚未在真机上验证，接入真实硬件后需补充冒烟记录。
 - 如果启动时提示找不到 `MvCameraControl.dll`，请确认 MVS 运行环境已安装，且相关目录已加入系统 `PATH`。

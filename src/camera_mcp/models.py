@@ -5,39 +5,38 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 
-class CameraDevice(BaseModel):
+class DeviceInfo(BaseModel):
+    """统一的 GenICam 设备描述。
+
+    相机、IO 板、采集卡、光源控制器等都使用同一模型；差异由
+    ``device_kind`` 和设备实际暴露的 GenICam 节点表达。
+    """
+
     index: int
-    transport: str
+    device_kind: str = "device"
+    handle_type: Literal["device", "interface"] = "device"
+    transport: str = ""
+    interface_type: str | None = None
+    interface_id: str | None = None
+    display_name: str = ""
     model_name: str = ""
     serial_number: str = ""
     user_defined_name: str = ""
     manufacturer: str = ""
     ip: str | None = None
     host_ip: str | None = None
-    interface_id: str | None = None
     device_id: str | None = None
     device_version: str | None = None
     accessible: bool = False
+    pcie_info: int | None = None
 
 
-class FrameGrabberInfo(BaseModel):
-    index: int
-    interface_type: str
-    interface_id: str = ""
-    display_name: str = ""
-    serial_number: str = ""
-    model_name: str = ""
-    manufacturer: str = ""
-    device_version: str = ""
-    user_defined_name: str = ""
-    pcie_info: int = 0
-
-
-class CameraStatus(BaseModel):
+class DeviceStatus(BaseModel):
     sdk_initialized: bool
     opened: bool
     grabbing: bool
-    current_device: CameraDevice | None = None
+    current_device: DeviceInfo | None = None
+    device_kind: str = "none"
 
 
 class CaptureResult(BaseModel):
@@ -68,10 +67,10 @@ class OperationResult(BaseModel):
     data: dict[str, Any] | None = None
 
 
-class CameraSessionInfo(BaseModel):
+class DeviceSessionInfo(BaseModel):
     session_id: str
     backend: str
-    status: CameraStatus
+    status: DeviceStatus
 
 
 class GenICamFeature(BaseModel):
@@ -113,3 +112,10 @@ class JobInfo(BaseModel):
     created_at: str
     started_at: str | None = None
     finished_at: str | None = None
+
+
+# 兼容 0.1 版公开名称；新代码统一使用 Device* 命名。
+CameraDevice = DeviceInfo
+FrameGrabberInfo = DeviceInfo
+CameraStatus = DeviceStatus
+CameraSessionInfo = DeviceSessionInfo

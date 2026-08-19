@@ -82,7 +82,8 @@ class FirmwareUpgradeTest(unittest.TestCase):
             firmware.write_bytes(b"firmware")
             backend = MvsCameraBackend(capture_dir=Path(temp_dir), register_atexit=False)
             camera = _FakeUpgradeCamera()
-            backend._camera = camera
+            backend._device = camera
+            backend._device_kind = "camera"
             backend._opened = True
             backend._current_device = CameraDevice(
                 index=0,

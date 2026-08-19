@@ -21,7 +21,7 @@ FEATURE_TAGS = {
 
 
 class GenICamXmlAnalyzer:
-    """解析相机内部 GenICam XML，给 Agent/UI 提供能力清单。"""
+    """解析设备的 GenICam XML，给 Agent/UI 提供能力清单。"""
 
     def list_features(self, xml_text: str, limit: int = 500) -> list[GenICamFeature]:
         root = ET.fromstring(xml_text)

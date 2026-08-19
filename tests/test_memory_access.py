@@ -32,7 +32,8 @@ class MemoryAccessTest(unittest.TestCase):
     def _backend(self, temp_dir: str) -> tuple[MvsCameraBackend, _FakeMemoryCamera]:
         backend = MvsCameraBackend(capture_dir=Path(temp_dir), register_atexit=False)
         camera = _FakeMemoryCamera()
-        backend._camera = camera  # type: ignore[assignment]
+        backend._device = camera  # type: ignore[assignment]
+        backend._device_kind = "camera"
         backend._opened = True
         return backend, camera
 

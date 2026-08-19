@@ -3,10 +3,9 @@ from __future__ import annotations
 from typing import Any, Callable, Protocol
 
 from ..models import (
-    CameraDevice,
-    CameraStatus,
     CaptureResult,
-    FrameGrabberInfo,
+    DeviceInfo,
+    DeviceStatus,
     GenICamFeature,
     MemoryReadResult,
     MemoryWriteResult,
@@ -14,28 +13,30 @@ from ..models import (
 )
 
 
-class CameraBackend(Protocol):
-    """相机后端协议，MVS、MVFG 或其他厂商 SDK 都应适配到这个边界。"""
+class GenICamBackend(Protocol):
+    """所有 GenICam 设备后端共同实现的通用能力。"""
 
-    def list_cameras(self) -> list[CameraDevice]: ...
+    def list_devices(
+        self,
+        device_kind: str = "device",
+        interface_type: str | None = None,
+    ) -> list[DeviceInfo]: ...
 
-    def list_frame_grabbers(self, interface_type: str = "xof") -> list[FrameGrabberInfo]: ...
+    def open_device(
+        self,
+        device_kind: str = "device",
+        index: int = 0,
+        ip: str | None = None,
+        serial: str | None = None,
+        interface_type: str | None = None,
+        interface_id: str | None = None,
+    ) -> DeviceStatus: ...
 
-    def open_camera(self, index: int = 0, ip: str | None = None, serial: str | None = None) -> CameraStatus: ...
+    def close_device(self) -> DeviceStatus: ...
 
-    def close_camera(self) -> CameraStatus: ...
+    def status(self) -> DeviceStatus: ...
 
-    def status(self) -> CameraStatus: ...
-
-    def start_grabbing(self) -> CameraStatus: ...
-
-    def stop_grabbing(self) -> CameraStatus: ...
-
-    def capture_image(self, image_format: str = "jpg", timeout_ms: int = 1000) -> CaptureResult: ...
-
-    def get_parameter(self, name: str) -> ParameterValue: ...
-
-    def set_parameter(self, name: str, value: int | float | str) -> ParameterValue: ...
+    def list_attached_devices(self, device_kind: str = "device", limit: int = 64) -> list[DeviceInfo]: ...
 
     def get_node(self, name: str) -> ParameterValue: ...
 
@@ -57,3 +58,21 @@ class CameraBackend(Protocol):
         progress_callback: Callable[[int], None] | None = None,
         timeout_seconds: int = 1800,
     ) -> dict[str, Any]: ...
+
+
+class ImageAcquisitionBackend(GenICamBackend, Protocol):
+    """相机等具备图像采集能力的设备后端扩展。"""
+
+    def start_grabbing(self) -> DeviceStatus: ...
+
+    def stop_grabbing(self) -> DeviceStatus: ...
+
+    def capture_image(self, image_format: str = "jpg", timeout_ms: int = 1000) -> CaptureResult: ...
+
+    def get_parameter(self, name: str) -> ParameterValue: ...
+
+    def set_parameter(self, name: str, value: int | float | str) -> ParameterValue: ...
+
+
+# 兼容旧类型名；协议的主名称不再绑定相机。
+CameraBackend = GenICamBackend

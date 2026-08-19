@@ -8,11 +8,10 @@ from typing import Any
 from .features import GenICamXmlAnalyzer
 from .jobs import JobRegistry
 from .models import (
-    CameraDevice,
-    CameraSessionInfo,
-    CameraStatus,
     CaptureResult,
-    FrameGrabberInfo,
+    DeviceInfo,
+    DeviceSessionInfo,
+    DeviceStatus,
     GenICamFeature,
     GenICamXmlExport,
     JobInfo,
@@ -20,11 +19,61 @@ from .models import (
     MemoryWriteResult,
     ParameterValue,
 )
-from .sessions import CameraSessionRegistry
+from .sessions import DeviceSessionRegistry
+
+# MVS 接口类型到枚举配置的映射。
+BACKEND_BY_INTERFACE = {
+    "cxp": "cxp",
+    "coaxpress": "cxp",
+    "xof": "xof",
+    "xoflink": "xof",
+    "cameralink": "cameralink",
+    "cl": "cameralink",
+    "lc": "lc",
+    "lightcontroller": "lc",
+    "vir": "vir",
+    "virtual": "vir",
+    "gige": "mvs",
+}
+
+DEVICE_KIND_BY_INTERFACE = {
+    "cxp": "frame_grabber",
+    "coaxpress": "frame_grabber",
+    "xof": "frame_grabber",
+    "xoflink": "frame_grabber",
+    "cameralink": "frame_grabber",
+    "cl": "frame_grabber",
+    "lc": "light_controller",
+    "lightcontroller": "light_controller",
+    "vir": "virtual",
+    "virtual": "virtual",
+    "gige": "interface",
+}
 
 
-class CameraApplicationService:
-    """应用服务层；MCP、UI 和未来 HTTP API 都应复用这里。"""
+def _backend_name_for_interface(interface_type: str) -> str:
+    return BACKEND_BY_INTERFACE.get(interface_type.lower(), interface_type)
+
+
+def _device_kind_for_interface(interface_type: str) -> str:
+    return DEVICE_KIND_BY_INTERFACE.get(interface_type.lower(), "device")
+
+
+def _default_interface_for_kind(device_kind: str) -> str | None:
+    normalized = device_kind.lower().replace("-", "_")
+    if normalized in {"frame_grabber", "framegrabber", "fg"}:
+        return "xof"
+    if normalized in {"light_controller", "lightcontroller", "light"}:
+        return "lc"
+    if normalized in {"virtual", "vir"}:
+        return "vir"
+    if normalized == "interface":
+        return "gige"
+    return None
+
+
+class GenICamApplicationService:
+    """通用 GenICam 应用服务，设备差异由类型和能力节点表达。"""
 
     def __init__(self, root_dir: Path):
         self.root_dir = root_dir
@@ -32,34 +81,68 @@ class CameraApplicationService:
         self.diagnostics_dir = root_dir / "diagnostics"
         self.capture_dir.mkdir(parents=True, exist_ok=True)
         self.diagnostics_dir.mkdir(parents=True, exist_ok=True)
-        self.sessions = CameraSessionRegistry(capture_dir=self.capture_dir)
+        self.sessions = DeviceSessionRegistry(capture_dir=self.capture_dir)
         self.jobs = JobRegistry()
         self.xml_analyzer = GenICamXmlAnalyzer()
         self._upgrade_lock = threading.RLock()
         self._upgrade_jobs_by_session: dict[str, str] = {}
 
-    def list_cameras(self, backend: str = "mvs", session_id: str = "default") -> list[CameraDevice]:
-        camera_backend = self.sessions.create_backend(backend, register_atexit=False)
+    def list_devices(
+        self,
+        device_kind: str = "device",
+        backend: str | None = None,
+        interface_type: str | None = None,
+    ) -> list[DeviceInfo]:
+        resolved_interface = interface_type or _default_interface_for_kind(device_kind)
+        backend_name = backend or (
+            _backend_name_for_interface(resolved_interface) if resolved_interface else "mvs"
+        )
+        device_backend = self.sessions.create_backend(backend_name, register_atexit=False)
         try:
-            return camera_backend.list_cameras()
+            return device_backend.list_devices(
+                device_kind=device_kind,
+                interface_type=resolved_interface,
+            )
         finally:
-            shutdown = getattr(camera_backend, "shutdown", None)
+            shutdown = getattr(device_backend, "shutdown", None)
             if callable(shutdown):
                 shutdown()
 
-    def list_frame_grabbers(self, interface_type: str = "xof", backend: str | None = None) -> list[FrameGrabberInfo]:
-        normalized_interface = interface_type.lower()
-        backend_name = backend or {
-            "coaxpress": "cxp",
-            "xoflink": "xof",
-        }.get(normalized_interface, normalized_interface)
-        camera_backend = self.sessions.create_backend(backend_name, register_atexit=False)
-        try:
-            return camera_backend.list_frame_grabbers(interface_type=interface_type)
-        finally:
-            shutdown = getattr(camera_backend, "shutdown", None)
-            if callable(shutdown):
-                shutdown()
+    def open_device(
+        self,
+        device_kind: str = "device",
+        index: int = 0,
+        ip: str | None = None,
+        serial: str | None = None,
+        interface_type: str | None = None,
+        interface_id: str | None = None,
+        session_id: str = "default",
+        backend: str | None = None,
+    ) -> DeviceStatus:
+        self._ensure_no_active_upgrade(session_id)
+        resolved_interface = interface_type or _default_interface_for_kind(device_kind)
+        backend_name = backend or (
+            _backend_name_for_interface(resolved_interface) if resolved_interface else "mvs"
+        )
+        return self.sessions.get_or_create(session_id, backend_name).backend.open_device(
+            device_kind=device_kind,
+            index=index,
+            ip=ip,
+            serial=serial,
+            interface_type=resolved_interface,
+            interface_id=interface_id,
+        )
+
+    # 以下入口兼容旧客户端，通用调用请使用 list_devices/open_device。
+    def list_cameras(self, backend: str = "mvs", session_id: str = "default") -> list[DeviceInfo]:
+        return self.list_devices(device_kind="camera", backend=backend)
+
+    def list_frame_grabbers(self, interface_type: str = "xof", backend: str | None = None) -> list[DeviceInfo]:
+        return self.list_devices(
+            device_kind=_device_kind_for_interface(interface_type),
+            backend=backend,
+            interface_type=interface_type,
+        )
 
     def open_camera(
         self,
@@ -68,29 +151,68 @@ class CameraApplicationService:
         serial: str | None = None,
         session_id: str = "default",
         backend: str = "mvs",
-    ) -> CameraStatus:
-        self._ensure_no_active_upgrade(session_id)
-        return self.sessions.get_or_create(session_id, backend).backend.open_camera(index=index, ip=ip, serial=serial)
+    ) -> DeviceStatus:
+        return self.open_device(
+            device_kind="camera",
+            index=index,
+            ip=ip,
+            serial=serial,
+            session_id=session_id,
+            backend=backend,
+        )
 
-    def close_camera(self, session_id: str = "default") -> CameraStatus:
+    def open_frame_grabber(
+        self,
+        interface_type: str = "xof",
+        index: int = 0,
+        interface_id: str | None = None,
+        session_id: str = "default",
+    ) -> DeviceStatus:
+        return self.open_device(
+            device_kind=_device_kind_for_interface(interface_type),
+            index=index,
+            interface_type=interface_type,
+            interface_id=interface_id,
+            session_id=session_id,
+        )
+
+    def close_device(self, session_id: str = "default") -> DeviceStatus:
         self._ensure_no_active_upgrade(session_id)
         if not self.sessions.has_session(session_id):
-            return CameraStatus(sdk_initialized=False, opened=False, grabbing=False)
-        return self.sessions.get(session_id).backend.close_camera()
+            return DeviceStatus(sdk_initialized=False, opened=False, grabbing=False)
+        return self.sessions.get(session_id).backend.close_device()
 
-    def status(self, session_id: str = "default") -> CameraStatus:
+    def close_camera(self, session_id: str = "default") -> DeviceStatus:
+        # 保持旧入口；实际关闭会话中的任意设备。
+        return self.close_device(session_id)
+
+    def status(self, session_id: str = "default") -> DeviceStatus:
         if not self.sessions.has_session(session_id):
-            return CameraStatus(sdk_initialized=False, opened=False, grabbing=False)
+            return DeviceStatus(sdk_initialized=False, opened=False, grabbing=False)
         return self.sessions.get(session_id).backend.status()
 
-    def list_sessions(self) -> list[CameraSessionInfo]:
+    def list_sessions(self) -> list[DeviceSessionInfo]:
         return self.sessions.list_sessions()
 
-    def start_grabbing(self, session_id: str = "default") -> CameraStatus:
+    def list_attached_devices(
+        self,
+        device_kind: str = "device",
+        session_id: str = "default",
+        limit: int = 64,
+    ) -> list[DeviceInfo]:
+        return self.sessions.get(session_id).backend.list_attached_devices(
+            device_kind=device_kind,
+            limit=limit,
+        )
+
+    def list_cameras_by_interface(self, session_id: str = "default", limit: int = 64) -> list[DeviceInfo]:
+        return self.list_attached_devices(device_kind="camera", session_id=session_id, limit=limit)
+
+    def start_grabbing(self, session_id: str = "default") -> DeviceStatus:
         self._ensure_no_active_upgrade(session_id)
         return self.sessions.get(session_id).backend.start_grabbing()
 
-    def stop_grabbing(self, session_id: str = "default") -> CameraStatus:
+    def stop_grabbing(self, session_id: str = "default") -> DeviceStatus:
         self._ensure_no_active_upgrade(session_id)
         return self.sessions.get(session_id).backend.stop_grabbing()
 
@@ -138,8 +260,15 @@ class CameraApplicationService:
         output_dir = self.diagnostics_dir / "genicam"
         output_dir.mkdir(parents=True, exist_ok=True)
         path = output_dir / f"{session_id}_{saved_at}.xml"
-        path.write_text(xml_text, encoding="utf-8")
-        return GenICamXmlExport(path=str(path.resolve()), bytes=len(xml_text.encode("utf-8")), feature_count=len(features), saved_at=saved_at)
+        raw_xml = xml_text.encode("utf-8")
+        # 直接写字节，避免 Windows 文本模式把 LF 转为 CRLF 后导致返回大小与文件不一致。
+        path.write_bytes(raw_xml)
+        return GenICamXmlExport(
+            path=str(path.resolve()),
+            bytes=len(raw_xml),
+            feature_count=len(features),
+            saved_at=saved_at,
+        )
 
     def list_genicam_features(self, session_id: str = "default", max_bytes: int = 16 * 1024 * 1024, limit: int = 500) -> list[GenICamFeature]:
         self._ensure_no_active_upgrade(session_id)
@@ -174,7 +303,7 @@ class CameraApplicationService:
         session = self.sessions.get(session_id)
         status = session.backend.status()
         if not status.opened:
-            raise ValueError(f"会话 {session_id} 的相机尚未打开")
+            raise ValueError(f"会话 {session_id} 的设备尚未打开")
         if status.grabbing:
             raise ValueError("升级前必须先调用 stop_grabbing 停止采集")
 
@@ -186,9 +315,10 @@ class CameraApplicationService:
                     raise ValueError(f"会话 {session_id} 已有固件升级任务：{active_job_id}")
 
             device = status.current_device
+            device_name = device.model_name if device else session_id
             job = self.jobs.create(
                 job_type="firmware_upgrade",
-                message=f"等待升级：{device.model_name if device else session_id}",
+                message=f"等待升级：{device_name}",
             )
             self._upgrade_jobs_by_session[session_id] = job.job_id
 
@@ -237,17 +367,17 @@ class CameraApplicationService:
                 timeout_seconds=timeout_seconds,
             )
             result.update(upgrade_result)
-            close_warning = self._release_camera_after_upgrade(session.backend)
+            close_warning = self._release_device_after_upgrade(session.backend)
             result["session_closed"] = not session.backend.status().opened
             if close_warning:
                 result["close_warning"] = close_warning
             self.jobs.succeed(
                 job_id,
                 result=result,
-                message="固件升级完成；请等待设备重启后重新枚举并打开相机",
+                message="固件升级完成；请等待设备重启后重新枚举并打开设备",
             )
         except Exception as exc:
-            close_warning = self._release_camera_after_upgrade(session.backend)
+            close_warning = self._release_device_after_upgrade(session.backend)
             result["session_closed"] = not session.backend.status().opened
             if close_warning:
                 result["close_warning"] = close_warning
@@ -258,9 +388,10 @@ class CameraApplicationService:
                     self._upgrade_jobs_by_session.pop(session_id, None)
 
     @staticmethod
-    def _release_camera_after_upgrade(backend: Any) -> str | None:
+    def _release_device_after_upgrade(backend: Any) -> str | None:
         try:
-            backend.close_camera()
+            close = getattr(backend, "close_device", None) or getattr(backend, "close_camera")
+            close()
         except Exception as exc:
             return str(exc)
         return None
@@ -284,3 +415,7 @@ def dump_model(value: Any) -> Any:
     if isinstance(value, list):
         return [dump_model(item) for item in value]
     return value
+
+
+# 兼容旧公开名称。
+CameraApplicationService = GenICamApplicationService

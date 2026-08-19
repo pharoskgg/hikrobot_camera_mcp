@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "camera-mcp"
 version = "0.1.0"
-description = "基于海康 MVS SDK 的工业相机 MCP 服务"
+description = "基于海康 MVS SDK 的通用 GenICam 设备 MCP 服务"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

@@ -14,7 +14,11 @@ from camera_mcp.backends.mvs_camera import (
     _transport_name,
 )
 from camera_mcp.sessions import CameraSessionRegistry
-from CameraParams_const import MV_CXP_INTERFACE, MV_GENTL_CXP_DEVICE
+from CameraParams_const import (
+    MV_CXP_INTERFACE,
+    MV_GENTL_CAMERALINK_DEVICE,
+    MV_GENTL_CXP_DEVICE,
+)
 from CameraParams_header import MV_CC_DEVICE_INFO
 
 
@@ -59,6 +63,26 @@ class CxpSupportTest(unittest.TestCase):
         self.assertEqual(device.interface_id, "采集卡-1")
         self.assertEqual(device.device_id, "DEV001")
         self.assertEqual(device.device_version, "1.0")
+
+    @patch("camera_mcp.backends.mvs_camera.MvCamera.MV_CC_IsDeviceAccessible", return_value=True)
+    def test_parse_cameralink_device(self, _: object) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            backend = MvsCameraBackend(capture_dir=Path(temp_dir), register_atexit=False)
+            info = MV_CC_DEVICE_INFO()
+            info.nTLayerType = MV_GENTL_CAMERALINK_DEVICE
+            cml = info.SpecialInfo.stCMLInfo
+            _set_text(cml, "chInterfaceID", "CML-FG-1")
+            _set_text(cml, "chVendorName", "Hikrobot")
+            _set_text(cml, "chModelName", "CML-DEVICE")
+            _set_text(cml, "chSerialNumber", "CML-SN-1")
+            _set_text(cml, "chDeviceID", "CML-DEV-1")
+
+            device = backend._parse_device(0, info)
+
+        self.assertEqual(device.transport, "CameraLink")
+        self.assertEqual(device.model_name, "CML-DEVICE")
+        self.assertEqual(device.interface_id, "CML-FG-1")
+        self.assertEqual(device.device_id, "CML-DEV-1")
 
     def test_session_registry_creates_cxp_backend(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

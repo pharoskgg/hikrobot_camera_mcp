@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>海康工业相机 MCP 架构设计文档</title>
+  <title>海康 GenICam 设备 MCP 架构设计文档</title>
   <style>
     :root {
       --bg: #f5f7fb;
@@ -228,7 +228,7 @@
 <body>
   <main>
     <header>
-      <h1>海康工业相机 MCP 架构设计文档</h1>
+      <h1>海康 GenICam 设备 MCP 架构设计文档</h1>
       <div class="meta">
         <span>项目：camera-mcp</span>
         <span>运行环境：conda ai / Python 3.12</span>
@@ -240,8 +240,8 @@
 
     <section>
       <h2>1. 项目目标与当前能力</h2>
-      <p>本项目把海康 MVS 工业相机能力封装为本机 MCP 服务，使大模型或 Agent 能通过标准 MCP 工具完成相机枚举、打开、采图、保存图片、参数读写、GenICam XML 导出和能力分析。</p>
-      <p>当前实现已经从最初的单 manager 结构重构为可扩展分层：MCP Adapter 只负责协议适配，Application Service 承载业务编排，Session Registry 隔离相机会话，Backend 适配具体 SDK，GenICam Analyzer 分析相机能力，Job Registry 负责固件升级等长任务的线程安全登记和进度管理。</p>
+      <p>本项目把海康 MVS 的 GenICam 设备能力封装为本机 MCP 服务，使大模型或 Agent 能通过标准 MCP 工具操作相机、IO 板、采集卡、光源控制器等设备。</p>
+      <p>当前实现采用可扩展分层：MCP Adapter 只负责协议适配，Application Service 承载业务编排，Session Registry 隔离设备会话，Backend 适配具体 SDK，GenICam Analyzer 分析设备能力，Job Registry 负责固件升级等长任务的线程安全登记和进度管理。</p>
 
       <div class="summary-grid">
         <div class="summary-item">
@@ -315,7 +315,7 @@
 
           <text x="555" y="50" class="group-label">应用服务层</text>
           <rect x="540" y="70" width="270" height="160" class="box service"></rect>
-          <text x="565" y="102" class="svg-title">CameraApplicationService</text>
+          <text x="565" y="102" class="svg-title">GenICamApplicationService</text>
           <text x="565" y="129" class="svg-text">service.py</text>
           <text x="565" y="153" class="svg-small">统一编排：会话 / 采图 / 节点 / XML / jobs</text>
           <text x="565" y="176" class="svg-small">输出目录：captures、diagnostics</text>
@@ -342,7 +342,7 @@
 
           <text x="1120" y="50" class="group-label">SDK 后端层</text>
           <rect x="1100" y="70" width="215" height="120" class="box backend"></rect>
-          <text x="1123" y="101" class="svg-title">MvsCameraBackend</text>
+          <text x="1123" y="101" class="svg-title">MvsGenICamBackend</text>
           <text x="1123" y="128" class="svg-text">backends/mvs_camera.py</text>
           <text x="1123" y="151" class="svg-small">MvCameraControl 后端</text>
           <text x="1123" y="172" class="svg-small">采图 / 参数 / XML / 错误转换</text>
@@ -351,7 +351,7 @@
           <text x="1123" y="256" class="svg-title">未来 MvFgBackend</text>
           <text x="1123" y="283" class="svg-text">MVFGControl</text>
           <text x="1123" y="306" class="svg-small">CML / 采集卡高级能力</text>
-          <text x="1123" y="327" class="svg-small">对齐 CameraBackend 协议</text>
+          <text x="1123" y="327" class="svg-small">对齐 GenICamBackend 协议</text>
 
           <rect x="1100" y="380" width="215" height="120" class="box future"></rect>
           <text x="1123" y="411" class="svg-title">未来 Diagnostics</text>
@@ -362,7 +362,7 @@
           <text x="75" y="390" class="group-label">数据模型与兼容层</text>
           <rect x="40" y="410" width="230" height="105" class="box storage"></rect>
           <text x="62" y="441" class="svg-title">models.py</text>
-          <text x="62" y="468" class="svg-small">CameraDevice / CameraStatus</text>
+          <text x="62" y="468" class="svg-small">DeviceInfo / DeviceStatus</text>
           <text x="62" y="490" class="svg-small">CaptureResult / ParameterValue</text>
 
           <rect x="40" y="545" width="230" height="85" class="box storage"></rect>
@@ -393,7 +393,7 @@
 
           <text x="900" y="565" class="group-label">硬件</text>
           <rect x="850" y="585" width="250" height="120" class="box runtime"></rect>
-          <text x="873" y="616" class="svg-title">工业相机</text>
+          <text x="873" y="616" class="svg-title">GenICam 设备</text>
           <text x="873" y="643" class="svg-text">10.22.114.138</text>
           <text x="873" y="666" class="svg-small">MV-CL042-91GM</text>
           <text x="873" y="688" class="svg-small">序列号：DA6216078</text>
@@ -467,13 +467,13 @@
           <tr>
             <td>协议适配层</td>
             <td><code>server.py</code></td>
-            <td>创建 <code>FastMCP</code> 服务，注册 18 个 MCP tools，把请求转给 <code>CameraApplicationService</code>。</td>
+            <td>创建 <code>FastMCP</code> 服务，注册通用设备工具和兼容工具，把请求转给 <code>GenICamApplicationService</code>。</td>
             <td>未来可新增 HTTP/WebSocket adapter；业务逻辑不放在协议层。</td>
           </tr>
           <tr>
             <td>应用服务层</td>
             <td><code>service.py</code></td>
-            <td>统一编排相机会话、采图、参数读写、GenICam XML 导出、能力解析和长任务登记。</td>
+            <td>统一编排设备会话、设备生命周期、能力操作、采图扩展和长任务登记。</td>
             <td>MCP、UI、CLI、HTTP API 都应复用这一层，避免重复实现相机业务。</td>
           </tr>
           <tr>
@@ -485,7 +485,7 @@
           <tr>
             <td>后端协议</td>
             <td><code>backends/base.py</code></td>
-            <td>定义 <code>CameraBackend</code> 协议，约束后端必须提供枚举、开关、采图、节点、XML 等能力。</td>
+            <td>定义 <code>GenICamBackend</code> 通用协议和 <code>ImageAcquisitionBackend</code> 图像采集扩展。</td>
             <td>后续接入 MVFG、其他接口或其他厂商 SDK 时，对上层保持一致。</td>
           </tr>
           <tr>
@@ -515,7 +515,7 @@
           <tr>
             <td>兼容入口</td>
             <td><code>hikrobot_camera.py</code></td>
-            <td>保留 <code>HikrobotCameraManager = MvsCameraBackend</code>。</td>
+            <td>保留 <code>HikrobotCameraManager</code>、<code>MvsCameraBackend</code> 等历史兼容别名。</td>
             <td>保证已有脚本 <code>scripts/hardware_smoke.py</code> 不因重构失效。</td>
           </tr>
           <tr>
@@ -555,7 +555,7 @@
           <text x="225" y="96" class="svg-small">选择 session/backend</text>
 
           <rect x="420" y="42" width="185" height="72" class="flow-box flow-sdk"></rect>
-          <text x="440" y="72" class="svg-title">MvsCameraBackend</text>
+          <text x="440" y="72" class="svg-title">MvsGenICamBackend</text>
           <text x="440" y="96" class="svg-small">获取帧并保存</text>
 
           <rect x="650" y="42" width="210" height="72" class="flow-box flow-sdk"></rect>
@@ -578,9 +578,9 @@
         </svg>
       </div>
       <pre>capture_image(format="jpg", timeout_ms=1000)
-  -> CameraApplicationService.capture_image()
-  -> CameraSessionRegistry.get("default").backend
-  -> MvsCameraBackend.capture_image()
+  -> GenICamApplicationService.capture_image()
+  -> DeviceSessionRegistry.get("default").backend
+  -> MvsGenICamBackend.capture_image()
   -> MV_CC_GetImageBuffer()
   -> MV_CC_SaveImageToFileEx()
   -> MV_CC_FreeImageBuffer()
@@ -610,7 +610,7 @@
           <text x="255" y="104" class="svg-small">统一输出路径和解析</text>
 
           <rect x="465" y="48" width="190" height="78" class="xml-box xml-sdk"></rect>
-          <text x="485" y="80" class="svg-title">MvsCameraBackend</text>
+          <text x="485" y="80" class="svg-title">MvsGenICamBackend</text>
           <text x="485" y="104" class="svg-small">get_genicam_xml()</text>
 
           <rect x="700" y="48" width="185" height="78" class="xml-box xml-sdk"></rect>
@@ -633,7 +633,7 @@
         </svg>
       </div>
       <pre>export_genicam_xml()
-  -> MvsCameraBackend.get_genicam_xml(max_bytes)
+  -> MvsGenICamBackend.get_genicam_xml(max_bytes)
   -> MV_XML_GetGenICamXML()
   -> diagnostics/genicam/{session_id}_{timestamp}.xml
   -> GenICamXmlAnalyzer.list_features(xml)
@@ -708,7 +708,7 @@
           <tr><td><code>capture_image</code></td><td><code>service.capture_image</code></td><td class="status-done">已实现</td><td>获取一帧并保存到 <code>captures/</code>。</td></tr>
           <tr><td><code>get_parameter</code></td><td><code>service.get_parameter</code></td><td class="status-done">已实现</td><td>兼容常用参数白名单读取。</td></tr>
           <tr><td><code>set_parameter</code></td><td><code>service.set_parameter</code></td><td class="status-done">已实现</td><td>兼容常用参数白名单设置。</td></tr>
-          <tr><td><code>list_camera_sessions</code></td><td><code>service.list_sessions</code></td><td class="status-done">已实现</td><td>列出当前进程内相机会话。</td></tr>
+          <tr><td><code>list_device_sessions</code></td><td><code>service.list_sessions</code></td><td class="status-done">已实现</td><td>列出当前进程内设备会话。</td></tr>
           <tr><td><code>get_node</code></td><td><code>service.get_node</code></td><td class="status-done">已实现</td><td>按 GenICam 节点名动态检测类型并读取。</td></tr>
           <tr><td><code>set_node</code></td><td><code>service.set_node</code></td><td class="status-done">已实现</td><td>按 GenICam 节点类型动态设置。</td></tr>
           <tr><td><code>execute_command_node</code></td><td><code>service.execute_command</code></td><td class="status-done">已实现</td><td>执行 Command 类型节点。</td></tr>
@@ -734,14 +734,14 @@
         </thead>
         <tbody>
           <tr>
-            <td><code>CameraDevice</code></td>
+            <td><code>DeviceInfo</code></td>
             <td><code>index</code>、<code>transport</code>、<code>model_name</code>、<code>serial_number</code>、<code>ip</code>、<code>accessible</code></td>
             <td>设备枚举和打开相机时使用。</td>
           </tr>
           <tr>
-            <td><code>CameraStatus</code></td>
+            <td><code>DeviceStatus</code></td>
             <td><code>sdk_initialized</code>、<code>opened</code>、<code>grabbing</code>、<code>current_device</code></td>
-            <td>表达相机会话状态。</td>
+            <td>表达设备会话状态。</td>
           </tr>
           <tr>
             <td><code>CaptureResult</code></td>
@@ -754,14 +754,14 @@
             <td>参数和 GenICam 节点读写结果。</td>
           </tr>
           <tr>
-            <td><code>CameraSessionInfo</code></td>
+            <td><code>DeviceSessionInfo</code></td>
             <td><code>session_id</code>、<code>backend</code>、<code>status</code></td>
             <td>多会话和未来 UI 状态展示。</td>
           </tr>
           <tr>
             <td><code>GenICamFeature</code></td>
             <td><code>name</code>、<code>type</code>、<code>access_mode</code>、<code>readable</code>、<code>writable</code></td>
-            <td>相机能力节点描述。</td>
+            <td>设备能力节点描述。</td>
           </tr>
           <tr>
             <td><code>GenICamXmlExport</code></td>
@@ -792,13 +792,13 @@
           <tr>
             <td>U3V / CML / CXP / XoF</td>
             <td><code>backends/</code></td>
-            <td>U3V 继续走 <code>MvsCameraBackend</code>；CXP 与 XoF v1 已通过 <code>MvCameraControl</code> 的 GenTL 设备类型接入；CML 和高级采集卡能力后续再评估 <code>MvFgBackend</code>。</td>
+            <td>通用设备继续走 <code>MvsGenICamBackend</code>；CXP 与 XoF 已通过 <code>MvCameraControl</code> 的 GenTL 设备类型接入；高级采集卡能力后续再评估 <code>MvFgBackend</code>。</td>
             <td class="status-done">CXP、XoF v1 已实现</td>
           </tr>
           <tr>
             <td>UI 界面</td>
             <td>新增 HTTP/WebSocket adapter</td>
-            <td>UI 不直接调用 SDK，统一调用 <code>CameraApplicationService</code>；实时状态、采图预览、日志事件用 WebSocket 或 SSE。</td>
+            <td>UI 不直接调用 SDK，统一调用 <code>GenICamApplicationService</code>；实时状态、采图预览、日志事件用 WebSocket 或 SSE。</td>
             <td class="status-planned">预留</td>
           </tr>
           <tr>
