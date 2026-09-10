@@ -6,8 +6,84 @@
 
 ## 运行环境
 
-- MVS 安装目录：`C:\Program Files (x86)\MVS`
-- Python 环境：conda `ai`
+- Windows，已安装海康 MVS SDK。默认安装目录为 `C:\Program Files (x86)\MVS`。
+- Python 3.10 或更高版本，并确保 `python` 命令可以在终端中使用。
+- Python 原生虚拟环境（`venv`）即可运行，不要求安装 Conda。
+
+MVS SDK 属于相机厂商提供的系统级依赖，不能通过 `pip` 安装。安装 MVS 后，如果启动时提示找不到
+`MvCameraControl.dll`，请将 MVS 的运行库目录加入系统 `PATH`，或在已配置 MVS 环境的终端中启动服务。
+
+### 使用 Python 原生虚拟环境（推荐）
+
+在项目根目录打开 PowerShell，执行以下命令：
+
+```powershell
+# 创建项目专用虚拟环境
+python -m venv .venv
+
+# 激活虚拟环境
+.\.venv\Scripts\Activate.ps1
+
+# 更新 pip 并以可编辑模式安装项目及依赖
+python -m pip install --upgrade pip
+python -m pip install -e .
+```
+
+如果 PowerShell 的执行策略阻止激活脚本，也可以不激活环境，直接使用虚拟环境中的 Python：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e .
+```
+
+启动 MCP 服务：
+
+```powershell
+python -m camera_mcp.server
+```
+
+退出虚拟环境：
+
+```powershell
+deactivate
+```
+
+### 使用 Conda（可选）
+
+如果本机已经使用 Conda，可以继续使用已有环境；以下示例使用名为 `ai` 的环境：
+
+```powershell
+conda run -n ai python -m pip install -e .
+conda run -n ai python -m camera_mcp.server
+```
+
+### 真实相机冒烟测试
+
+以下命令默认已激活 `.venv`。如果使用 Conda，请将 `python` 替换为
+`conda run -n ai python`；如果未激活虚拟环境，请使用
+`.\.venv\Scripts\python.exe`。
+
+普通相机：
+
+```powershell
+python scripts\hardware_smoke.py
+```
+
+CXP 相机：
+
+```powershell
+python scripts\cxp_hardware_smoke.py
+```
+
+XoF 采集卡与相机：
+
+```powershell
+python scripts\fg_hardware_smoke.py
+```
+
+运行真实硬件测试前，请确认 MVS 已安装、相机在线，并根据实际设备修改脚本中的连接参数。
+
+维护者真机测试设备（普通用户可忽略）：
+
 - 测试相机：
   - IP：`10.22.114.138`
   - 型号：`MV-CL042-91GM`
@@ -20,49 +96,60 @@
   - 采集卡：`MV-GS1104F`，序列号 `DA9603602`
   - 相机：`MV-CL16K5-110F2M`，序列号 `202607022`
 
-首次安装：
-
-```powershell
-conda run -n ai python -m pip install -e .
-```
-
-启动 MCP：
-
-```powershell
-conda run -n ai python -m camera_mcp.server
-```
-
-真实相机冒烟测试：
-
-```powershell
-conda run -n ai python scripts\hardware_smoke.py
-```
-
-CXP 相机真机冒烟测试：
-
-```powershell
-conda run -n ai python scripts\cxp_hardware_smoke.py
-```
-
-XoF 采集卡与相机真机冒烟测试：
-
-```powershell
-conda run -n ai python scripts\fg_hardware_smoke.py
-```
-
 ## MCP 客户端配置示例
+
+MCP 客户端应使用安装依赖的同一个 Python 解释器。下面以项目目录为
+`E:\myworkstation\05ai\02camera_mcp`、虚拟环境目录为 `.venv` 为例；其他用户需要将路径替换为自己的绝对路径。
+
+Python 原生虚拟环境配置：
 
 ```json
 {
   "mcpServers": {
     "hikrobot-genicam": {
-      "command": "conda",
-      "args": ["run", "-n", "ai", "python", "-m", "camera_mcp.server"],
+      "command": "E:\\myworkstation\\05ai\\02camera_mcp\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "camera_mcp.server"],
       "cwd": "e:\\myworkstation\\05ai\\02camera_mcp"
     }
   }
 }
 ```
+
+如果使用 Conda，则将 `command` 和 `args` 改为：
+
+```json
+{
+  "command": "conda",
+  "args": ["run", "-n", "ai", "python", "-m", "camera_mcp.server"],
+  "cwd": "e:\\myworkstation\\05ai\\02camera_mcp"
+}
+```
+
+## VSIX 发布与使用
+
+发布包仅支持 Windows x64，内置 Python、MCP SDK 和本项目代码，不包含
+`MvCameraControl.dll` 或设备驱动。客户需要自行安装海康 MVS 和对应硬件驱动。
+
+构建发布包：
+
+```powershell
+python -m venv .build-venv
+.\.build-venv\Scripts\python.exe -m pip install -e . -r packaging\requirements-build.txt
+powershell -NoProfile -ExecutionPolicy Bypass -File packaging\build_release.ps1 `
+  -Python .\.build-venv\Scripts\python.exe -Version 0.1.0
+```
+
+生成文件位于 `release\hikrobot-genicam-mcp-0.1.0.vsix`。用户安装 VSIX 并重载 VS Code 后，
+扩展会直接向 VS Code 注册 MCP。命令面板还提供以下命令：
+
+- `海康相机 MCP：接入 Codex`：写入 Codex 的 MCP 配置。
+- `海康相机 MCP：接入 Claude Code`：写入 Claude Code 用户级 MCP 配置。
+- `海康相机 MCP：检查运行环境`：检查运行程序、MVS DLL 和客户端命令。
+- `海康相机 MCP：打开数据目录`：打开图片和诊断输出目录。
+
+扩展默认从系统 `PATH` 和 MVS 默认安装目录查找 `MvCameraControl.dll`。自定义安装位置可在
+VS Code 设置中填写 `cameraMcp.mvsDllPath`，该值会同步传递给 VS Code、Codex 和 Claude Code
+启动的 MCP 进程。
 
 ## 工具列表
 

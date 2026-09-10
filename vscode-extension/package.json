@@ -1,0 +1,75 @@
+{
+  "name": "hikrobot-genicam-mcp",
+  "displayName": "海康 GenICam MCP",
+  "description": "免 Python 安装的海康相机 MCP，并可一键接入 Codex 和 Claude Code。",
+  "version": "0.1.2",
+  "publisher": "kgg",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "vscode": "^1.102.0"
+  },
+  "categories": [
+    "Machine Learning",
+    "Other"
+  ],
+  "keywords": [
+    "MCP",
+    "Hikrobot",
+    "GenICam",
+    "camera",
+    "Codex",
+    "Claude"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished",
+    "onCommand:cameraMcp.connectCodex",
+    "onCommand:cameraMcp.connectClaudeCode",
+    "onCommand:cameraMcp.runDiagnostics",
+    "onCommand:cameraMcp.openDataDirectory"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "海康 GenICam MCP",
+      "properties": {
+        "cameraMcp.mvsDllPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "MvCameraControl.dll 的绝对路径。留空时自动从 PATH 和 MVS 默认安装目录查找。"
+        }
+      }
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "hikrobotGenicamMcp.provider",
+        "label": "海康 GenICam MCP"
+      }
+    ],
+    "commands": [
+      {
+        "command": "cameraMcp.openSetupWizard",
+        "title": "海康相机 MCP：打开配置向导"
+      },
+      {
+        "command": "cameraMcp.connectCodex",
+        "title": "海康相机 MCP：接入 Codex"
+      },
+      {
+        "command": "cameraMcp.connectClaudeCode",
+        "title": "海康相机 MCP：接入 Claude Code"
+      },
+      {
+        "command": "cameraMcp.runDiagnostics",
+        "title": "海康相机 MCP：检查运行环境"
+      },
+      {
+        "command": "cameraMcp.openDataDirectory",
+        "title": "海康相机 MCP：打开数据目录"
+      }
+    ]
+  },
+  "scripts": {
+    "package": "npx @vscode/vsce package --no-dependencies"
+  }
+}

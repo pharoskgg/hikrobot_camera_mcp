@@ -6,3 +6,13 @@ __pycache__/
 captures/*.jpg
 captures/*.bmp
 diagnostics/
+
+# Local shared terminal MCP credentials
+/.shared-terminal/
+
+# Python 和 VSIX 构建产物
+/build/
+/dist/
+/release/
+/vscode-extension/runtime/windows-x64/camera-mcp.exe
+/.build-venv/

@@ -5,6 +5,7 @@ import platform
 import os
 import copy
 import ctypes
+import shutil
 
 from ctypes import *
 
@@ -12,6 +13,42 @@ from PixelType_header import *
 from CameraParams_const import *
 from CameraParams_header import *
 from MvErrorDefine_const import *
+
+
+_dll_directory_handles = []
+
+
+def _find_windows_mvs_dll(bit_info):
+    """定位 MVS 运行库，避免冻结程序只在自身临时目录中搜索 DLL。"""
+    configured_path = os.getenv("CAMERA_MCP_MVS_DLL")
+    if configured_path and os.path.isfile(configured_path):
+        return os.path.abspath(configured_path)
+
+    path_result = shutil.which("MvCameraControl.dll")
+    if path_result:
+        return os.path.abspath(path_result)
+
+    runtime_name = "Win64_x64" if bit_info == "64" else "Win32_i86"
+    program_files_candidates = [
+        os.getenv("ProgramFiles(x86)"),
+        os.getenv("ProgramFiles"),
+        r"C:\Program Files (x86)",
+        r"C:\Program Files",
+    ]
+    for program_files in program_files_candidates:
+        if not program_files:
+            continue
+        candidate = os.path.join(
+            program_files,
+            "Common Files",
+            "MVS",
+            "Runtime",
+            runtime_name,
+            "MvCameraControl.dll",
+        )
+        if os.path.isfile(candidate):
+            return os.path.abspath(candidate)
+    return "MvCameraControl.dll"
 
 
 # 根据平台设置调用约定
@@ -41,7 +78,10 @@ def check_sys_and_update_dll():
     
     if currentsystem == 'Windows':
         #print(" current is windows system .")
-        MvCamCtrldllPath = "MvCameraControl.dll"
+        MvCamCtrldllPath = _find_windows_mvs_dll(bit_info)
+        dll_directory = os.path.dirname(MvCamCtrldllPath)
+        if os.path.isabs(MvCamCtrldllPath) and hasattr(os, "add_dll_directory"):
+            _dll_directory_handles.append(os.add_dll_directory(dll_directory))
         if "winmode" in ctypes.WinDLL.__init__.__code__.co_varnames:
             MvCamCtrldll = WinDLL(MvCamCtrldllPath, winmode=0)
         else:
