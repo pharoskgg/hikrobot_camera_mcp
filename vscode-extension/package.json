@@ -1,8 +1,8 @@
 {
   "name": "hikrobot-genicam-mcp",
   "displayName": "海康 GenICam MCP",
-  "description": "免 Python 安装的海康相机 MCP，并可一键接入 Codex 和 Claude Code。",
-  "version": "0.1.2",
+  "description": "免 Python 安装的海康相机 MCP，一键接入 Codex、Claude Code 和 DeepSeek Harness。",
+  "version": "0.1.4",
   "publisher": "kgg",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
@@ -26,17 +26,30 @@
     "onCommand:cameraMcp.connectCodex",
     "onCommand:cameraMcp.connectClaudeCode",
     "onCommand:cameraMcp.runDiagnostics",
-    "onCommand:cameraMcp.openDataDirectory"
+    "onCommand:cameraMcp.openDataDirectory",
+    "onCommand:cameraMcp.connectDeepseekHarness"
   ],
   "contributes": {
     "configuration": {
       "title": "海康 GenICam MCP",
       "properties": {
+        "cameraMcp.deepseekHarnessTempPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "DeepSeek Harness 启动相机 EXE 时使用的临时目录绝对路径。默认使用扩展数据目录下的 tmp；若系统安全策略阻止 EXE 解包，可改为允许解包的目录。"
+        },
         "cameraMcp.mvsDllPath": {
           "type": "string",
           "default": "",
           "scope": "machine",
           "description": "MvCameraControl.dll 的绝对路径。留空时自动从 PATH 和 MVS 默认安装目录查找。"
+        },
+        "cameraMcp.deepseekHarnessProfilePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "DeepSeek Harness profile 的绝对目录。留空时使用 DSH_HOME 或用户目录下的 .dsh/profiles/desktop，无需 CLI 加入 PATH。"
         }
       }
     },
@@ -66,10 +79,21 @@
       {
         "command": "cameraMcp.openDataDirectory",
         "title": "海康相机 MCP：打开数据目录"
+      },
+      {
+        "command": "cameraMcp.connectDeepseekHarness",
+        "title": "海康相机 MCP：接入 DeepSeek Harness"
       }
     ]
   },
   "scripts": {
-    "package": "npx @vscode/vsce package --no-dependencies"
-  }
+    "package": "npx @vscode/vsce package",
+    "test": "node --test ../packaging/test_deepseek_harness.js"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  },
+  "extensionKind": [
+    "ui"
+  ]
 }

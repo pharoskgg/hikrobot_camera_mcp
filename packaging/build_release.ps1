@@ -52,16 +52,43 @@ if (-not (Test-Path -LiteralPath $executable)) {
     throw "camera-mcp.exe was not generated"
 }
 & node (Join-Path $repositoryRoot "packaging\smoke_test_runtime.js") $executable
+if ($LASTEXITCODE -ne 0) { throw "运行程序验证失败" }
+$signature = Get-AuthenticodeSignature -LiteralPath $executable
+if ($signature.Status -ne "Valid") {
+    $signScript = Join-Path $repositoryRoot "SignExe\SignExe.bat"
+    if (-not (Test-Path -LiteralPath $signScript)) { throw "缺少签名脚本，停止生成未签名发布包" }
+    & $signScript --no-pause $executable
+    if ($LASTEXITCODE -ne 0) { throw "运行程序签名失败" }
+}
+if ((Get-AuthenticodeSignature -LiteralPath $executable).Status -ne "Valid") {
+    throw "运行程序签名无效，停止打包"
+}
 Copy-Item -LiteralPath $executable -Destination (Join-Path $runtimeRoot "camera-mcp.exe") -Force
 
 New-Item -ItemType Directory -Path $releaseRoot -Force | Out-Null
 $vsixPath = Join-Path $releaseRoot "hikrobot-genicam-mcp-$Version.vsix"
 Push-Location (Join-Path $repositoryRoot "vscode-extension")
 try {
-    npx --yes @vscode/vsce package --no-dependencies --out $vsixPath
+    npm ci --omit=dev --ignore-scripts
+    if ($LASTEXITCODE -ne 0) { throw "扩展依赖安装失败" }
+    npx --yes @vscode/vsce package --out $vsixPath
+    if ($LASTEXITCODE -ne 0) { throw "VSIX 打包失败" }
 }
 finally {
     Pop-Location
 }
 
-Write-Host "Generated: $vsixPath"
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$signatureProbe = Join-Path $buildRoot ("verify-" + [guid]::NewGuid() + ".exe")
+$archive = [System.IO.Compression.ZipFile]::OpenRead($vsixPath)
+try {
+    $entry = $archive.GetEntry("extension/runtime/windows-x64/camera-mcp.exe")
+    if ($null -eq $entry) { throw "成品缺少运行程序" }
+    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $signatureProbe)
+    if ((Get-AuthenticodeSignature -LiteralPath $signatureProbe).Status -ne "Valid") { throw "成品运行程序验签失败" }
+    if ((Get-FileHash -LiteralPath $signatureProbe).Hash -ne (Get-FileHash -LiteralPath $executable).Hash) { throw "成品运行程序哈希不一致" }
+} finally {
+    $archive.Dispose()
+    if (Test-Path -LiteralPath $signatureProbe) { Remove-Item -LiteralPath $signatureProbe }
+}
+Write-Host "已生成并验证运行程序签名：$vsixPath"

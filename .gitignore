@@ -16,3 +16,4 @@ diagnostics/
 /release/
 /vscode-extension/runtime/windows-x64/camera-mcp.exe
 /.build-venv/
+vscode-extension/node_modules/

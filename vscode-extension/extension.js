@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const util = require("util");
 const { selectCommandPath, windowsCommandLine, cmdCommandArgument } = require("./command_locator");
+const { discoverProfile, connectProfile } = require("./deepseek_harness");
 
 const execFile = util.promisify(childProcess.execFile);
 const PROVIDER_ID = "hikrobotGenicamMcp.provider";
@@ -135,12 +136,35 @@ async function rememberConnection(context, clientName) {
     await context.globalState.update(CONNECTIONS_KEY, [...clients]);
 }
 
+function deepseekProfileOptions() {
+    return { configuredPath: vscode.workspace.getConfiguration("cameraMcp").get("deepseekHarnessProfilePath", "") };
+}
+
+async function registerDeepseekHarness(context, runtime, silent = false) {
+    const profile = await discoverProfile(deepseekProfileOptions());
+    // Harness 会清理子进程环境；PyInstaller 单文件版需要可写临时目录。
+    const configuredTemporary = vscode.workspace.getConfiguration("cameraMcp").get("deepseekHarnessTempPath", "").trim();
+    if (configuredTemporary && !path.isAbsolute(configuredTemporary)) throw new Error("DeepSeek Harness 临时目录必须是绝对路径。");
+    const temporaryDirectory = configuredTemporary || path.join(runtime.dataDirectory, "tmp");
+    await fs.promises.mkdir(temporaryDirectory, { recursive: true });
+    const environment = { ...runtimeEnvironment(runtime), TEMP: temporaryDirectory, TMP: temporaryDirectory };
+    for (const key of ["SystemRoot", "WINDIR"]) {
+        if (process.env[key]) environment[key] = process.env[key];
+    }
+    const result = await connectProfile(profile, runtime, environment);
+    outputChannel.appendLine(`DeepSeek Harness 配置：${result.configPath}（${result.changed ? "已更新" : "已是最新"}）`);
+    if (result.backupPath) outputChannel.appendLine(`原配置备份：${result.backupPath}`);
+    await rememberConnection(context, "deepseekHarness");
+    if (!silent) vscode.window.showInformationMessage("海康相机 MCP 已接入 DeepSeek Harness。请重启 DeepSeek Harness 并新建会话使用。无需安装 Python 或配置 CLI PATH。");
+}
+
 async function refreshRememberedConnections(context, runtime) {
     const clients = context.globalState.get(CONNECTIONS_KEY, []);
     for (const clientName of clients) {
         try {
             if (clientName === "codex") await registerCodex(context, runtime, true);
             if (clientName === "claudeCode") await registerClaudeCode(context, runtime, true);
+            if (clientName === "deepseekHarness") await registerDeepseekHarness(context, runtime, true);
         } catch (error) {
             outputChannel.appendLine(`自动刷新 ${clientName} 接入失败：${error.message}`);
         }
@@ -184,6 +208,11 @@ async function runDiagnostics(context, runtime) {
     }
     lines.push(`Codex CLI：${(await findCommand("codex")) || "未找到"}`);
     lines.push(`Claude Code CLI：${(await findCommand("claude")) || "未找到"}`);
+    try {
+        lines.push(`DeepSeek Harness 配置：${await discoverProfile(deepseekProfileOptions())}（无需 CLI）`);
+    } catch (error) {
+        lines.push(`DeepSeek Harness：${error.message}`);
+    }
 
     outputChannel.clear();
     outputChannel.appendLine("海康 GenICam MCP 环境检查");
@@ -208,12 +237,15 @@ async function offerInitialSetup(context, runtime) {
         "海康相机 MCP 已就绪。可以直接在 VS Code 中使用，也可以接入其他客户端。 ",
         "接入 Codex",
         "接入 Claude Code",
+        "接入 DeepSeek Harness",
         "检查环境"
     );
     if (choice === "接入 Codex") {
         await runWithProgress("正在接入 Codex…", () => registerCodex(context, runtime));
     } else if (choice === "接入 Claude Code") {
         await runWithProgress("正在接入 Claude Code…", () => registerClaudeCode(context, runtime));
+    } else if (choice === "接入 DeepSeek Harness") {
+        await runWithProgress("正在接入 DeepSeek Harness…", () => registerDeepseekHarness(context, runtime));
     } else if (choice === "检查环境") {
         await runDiagnostics(context, runtime);
     }
@@ -223,6 +255,7 @@ async function openSetupWizard(context, runtime) {
     const choice = await vscode.window.showQuickPick([
         { label: "接入 Codex", description: "写入 Codex 用户级 MCP 配置", action: "codex" },
         { label: "接入 Claude Code", description: "写入 Claude Code 用户级 MCP 配置", action: "claudeCode" },
+        { label: "接入 DeepSeek Harness", description: "自动接入桌面版，无需 CLI 或 PATH", action: "deepseekHarness" },
         { label: "同时接入 Codex 和 Claude Code", description: "连续完成两个客户端的配置", action: "both" },
         { label: "检查运行环境", description: "检查 MVS、MCP 程序和客户端命令", action: "diagnostics" }
     ], {
@@ -234,6 +267,8 @@ async function openSetupWizard(context, runtime) {
         await runWithProgress("正在接入 Codex…", () => registerCodex(context, runtime));
     } else if (choice.action === "claudeCode") {
         await runWithProgress("正在接入 Claude Code…", () => registerClaudeCode(context, runtime));
+    } else if (choice.action === "deepseekHarness") {
+        await runWithProgress("正在接入 DeepSeek Harness…", () => registerDeepseekHarness(context, runtime));
     } else if (choice.action === "both") {
         await runWithProgress("正在接入 Codex 和 Claude Code…", async () => {
             await registerCodex(context, runtime);
@@ -276,6 +311,8 @@ async function activate(context) {
         runWithProgress("正在接入 Codex…", () => registerCodex(context, runtime))));
     context.subscriptions.push(vscode.commands.registerCommand("cameraMcp.connectClaudeCode", () =>
         runWithProgress("正在接入 Claude Code…", () => registerClaudeCode(context, runtime))));
+    context.subscriptions.push(vscode.commands.registerCommand("cameraMcp.connectDeepseekHarness", () =>
+        runWithProgress("正在接入 DeepSeek Harness…", () => registerDeepseekHarness(context, runtime))));
     context.subscriptions.push(vscode.commands.registerCommand("cameraMcp.openSetupWizard", () =>
         openSetupWizard(context, runtime)));
     context.subscriptions.push(vscode.commands.registerCommand("cameraMcp.runDiagnostics", () =>
@@ -283,10 +320,10 @@ async function activate(context) {
     context.subscriptions.push(vscode.commands.registerCommand("cameraMcp.openDataDirectory", () =>
         vscode.env.openExternal(vscode.Uri.file(runtime.dataDirectory))));
     context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(async (event) => {
-        if (!event.affectsConfiguration("cameraMcp.mvsDllPath")) return;
+        if (!["cameraMcp.mvsDllPath", "cameraMcp.deepseekHarnessProfilePath", "cameraMcp.deepseekHarnessTempPath"].some((key) => event.affectsConfiguration(key))) return;
         changeEmitter.fire();
         await refreshRememberedConnections(context, runtime);
-        vscode.window.showInformationMessage("MVS DLL 路径已更新，Codex 或 Claude Code 的新会话将使用该配置。 ");
+        vscode.window.showInformationMessage("相机 MCP 配置已更新，请重启已接入的客户端后使用。 ");
     }));
 
     await refreshRememberedConnections(context, runtime);
